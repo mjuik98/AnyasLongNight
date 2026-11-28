@@ -7,12 +7,14 @@ do
     local timeStopFilterActive, timeStopFilterOwned, timeStopFilterAlpha = false, false, 0
     local hitVignette, hitTimer, hitTimerRunning = nil, nil, false
     local hitAlpha, hitPeak, hitHold, hitRate = 0, 0, 0, 0
-    -- Attempt both natives through the shared helper, then raise every failure.
-    local function StopTimer(timer)
+    -- Attempt both natives through the shared helper, then raise every failure. SurvivorUI
+    -- and the narrative scenes reuse it for their own map-lifetime timers.
+    function SurvivorScreenEffects.StopTimer(timer)
         local errors = {}
         RunSession.CancelTimer(errors, "UI timer", timer)
         if #errors > 0 then error(table.concat(errors, "\n"), 0) end
     end
+    local StopTimer = SurvivorScreenEffects.StopTimer
     local function CancelTimeStopFilterFade()
         timeStopFilterGeneration = timeStopFilterGeneration + 1
         local timer = timeStopFilterTimer

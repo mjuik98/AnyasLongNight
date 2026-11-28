@@ -27,13 +27,9 @@ do
         else BlzFrameSetEnable(frame, value) end
         cached[property] = value
     end
+    -- Loot controls lay out from their parent's top-left corner.
     local function Text(parent, name, width, height, x, y)
-        local frame = BlzCreateFrameByType("TEXT", name, parent, "", 0)
-        BlzFrameSetSize(frame, width, height)
-        BlzFrameSetPoint(frame, FRAMEPOINT_TOPLEFT, parent, FRAMEPOINT_TOPLEFT, x, y)
-        BlzFrameSetTextAlignment(frame, TEXT_JUSTIFY_MIDDLE, TEXT_JUSTIFY_CENTER)
-        BlzFrameSetEnable(frame, false)
-        return frame
+        return SurvivorUtil.TextFrame(parent, name, width, height, x, y, FRAMEPOINT_TOPLEFT)
     end
     -- Click handlers run on every client, so they decide only from synchronized
     -- state; the local panel flags only choose what is drawn.
@@ -47,7 +43,7 @@ do
         BlzFrameSetText(frame, text)
         -- Map lifetime: Init runs only once.
         SurvivorUtil.BindFrameEvent(triggers, frame, FRAMEEVENT_CONTROL_CLICK, function()
-            BlzFrameSetEnable(frame, false); BlzFrameSetEnable(frame, true)
+            SurvivorUtil.ReleaseFocus(frame)
             if rendered[frame] then rendered[frame].enabled = nil end
             local state = RunSession.GetState()
             if SharedModalVisible() or RunSession.IsPending() then return end

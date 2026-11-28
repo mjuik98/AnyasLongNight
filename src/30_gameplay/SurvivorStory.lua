@@ -53,6 +53,20 @@ do
     -- These preferences survive a retry; the current run's transcript does not.
     local summaryMode, seenScenes = false, {}
     local Attempt = RunSession.Attempt
+    -- Everything the story asks of the layers above it: the expedition's findings and
+    -- journal notes, and the conversation/speech UI. Those modules load after the story,
+    -- so each call is late-bound (the same port shape as SurvivorCombat's outside).
+    local outside = {
+        Journal = function(index) return SurvivorExpedition.Journal(index) end,
+        Finding = function(index) return SurvivorExpedition.GetFinding(index) end,
+        -- A scene-specific reply when the expedition has one, otherwise its plain reply.
+        Reply = function(index)
+            return SurvivorExpedition.GetSceneReply and SurvivorExpedition.GetSceneReply(index)
+                or SurvivorExpedition.GetReply(index)
+        end,
+        ClearSpeech = function() return SurvivorUI.ClearSpeech() end,
+        ShowConversation = function(...) return SurvivorUI.ShowConversation(...) end,
+    }
     local function StopAudio(release)
         local sounds = scene.sceneSounds
         -- Optional local cues must never stop a scene or its gameplay cleanup.
@@ -148,7 +162,7 @@ do
         -- Reset the run's story record even when scene cleanup fails, as Expedition.Reset does.
         local cleaned, cleanupError = pcall(SurvivorStory.Cleanup)
         run = NewRun()
-        local cleared, clearError = pcall(SurvivorUI.ClearSpeech)
+        local cleared, clearError = pcall(outside.ClearSpeech)
         local errors = {}
         if not cleaned then errors[#errors + 1] = tostring(cleanupError) end
         if not cleared then errors[#errors + 1] = "speech: " .. tostring(clearError) end
@@ -162,7 +176,7 @@ do
     function SurvivorStory.JournalChapters()
         local chapters = {}
         for i = 1, #SurvivorStory.stages do
-            local clue, extra, pages = run.clues[i], SurvivorExpedition.Journal(i), {}
+            local clue, extra, pages = run.clues[i], outside.Journal(i), {}
             if clue or extra ~= "" then
                 pages[#pages + 1] = (clue and clue.text or "주요 경로: 아직 확보하지 못함")
                     .. (extra ~= "" and "\n\n" .. extra or "")
@@ -458,7 +472,7 @@ do
         local ok, message = pcall(function()
             BeginPortraits(hero or scene.hiddenHero, not concise)
             local generation = sceneGeneration
-            SurvivorUI.ShowConversation(title .. (concise and " · 요약" or ""), shown, function()
+            outside.ShowConversation(title .. (concise and " · 요약" or ""), shown, function()
                 seenScenes[key] = true
                 onComplete()
             end, RenderPage, function()
@@ -554,9 +568,8 @@ do
         local pages = {}
         for i, page in ipairs(source) do pages[i] = Page(page.speaker, page.text) end
         -- Optional discoveries change what Anya knows, never invent a completed search.
-        local finding = SurvivorExpedition.GetFinding(index)
-        local reply = finding and (SurvivorExpedition.GetSceneReply and SurvivorExpedition.GetSceneReply(index)
-            or SurvivorExpedition.GetReply(index))
+        local finding = outside.Finding(index)
+        local reply = finding and outside.Reply(index)
         if finding then pages[1] = Page("퓨트리스", optionalObservations[index]) end
         if reply then pages[2] = Page("안야", reply) end
         if finding and optionalFollowUps[index] then pages[3] = Page("퓨트리스", optionalFollowUps[index]) end
@@ -746,7 +759,7 @@ do
                 Page("퓨트리스", "수도 경비대였군. 그래서 하수구 길을 알았어. 집에 닿자 버티던 힘이 끊겼나 보군. 반응은 있지만, 언제 깨어날진 모르겠네."),
                 Page("안야", "스트라솔름에서 여기까지 혼자 돌아온 거야. 이름은 깨어나면 물어보자."),
                 -- Clearing the outer seals in the sewer is what opened the cart's way through the chains.
-                Page("퓨트리스", SurvivorExpedition.GetFinding(5) and "사슬을 풀어 둔 덕에 수레가 지나갈 길은 트였네. 자, 반대쪽을 잡게."
+                Page("퓨트리스", outside.Finding(5) and "사슬을 풀어 둔 덕에 수레가 지나갈 길은 트였네. 자, 반대쪽을 잡게."
                     or "수레는 준비됐네. 자, 반대쪽을 잡게."),
                 Page("수색 기록", "두 사람은 그를 하수구 아래 로데론 지하 묘실로 옮겼다.\n이름을 묻는 일은 그가 눈을 뜬 뒤로 미뤘다."),
             }

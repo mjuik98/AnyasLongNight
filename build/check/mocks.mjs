@@ -196,7 +196,7 @@ local internalFiles = {
     lifecycle = {"AnyasLongNight", "SurvivorSetup"}, progression = {"SurvivorProgression"},
     debug = {"SurvivorDebugCommands"}, combat = {"SurvivorCombat", "SurvivorCombatWeapons"},
     sets = {"SurvivorCombatSets"}, status = {"SurvivorCombatStatus"}, hazards = {"SurvivorCombatHazards"},
-    ui = {"SurvivorUI"}, narrative = {"SurvivorNarrativeUI"}, speech = {"SurvivorSpeech"},
+    ui = {"SurvivorUI", "SurvivorResultUI"}, narrative = {"SurvivorNarrativeUI"}, speech = {"SurvivorSpeech"},
     screen = {"SurvivorScreenEffects"}, board = {"SurvivorDamageBoard"}, hud = {"SurvivorNativeHUD"},
     loot = {"SurvivorLootUI"}, loadout = {"SurvivorNativeLoadout"}, inventory = {"SurvivorInventoryPause"},
     metrics = {"SurvivorMetrics"}, augments = {"SurvivorAugments"}, equipment = {"SurvivorEquipment"},
@@ -260,6 +260,9 @@ end
 function CombatRun() return Internal("combat","run") end
 -- The lifecycle's current run record (AnyasLongNight's NewRun()); Start replaces it.
 function LifecycleRun() return Internal("lifecycle","run") end
+-- The setup menu's choices (SurvivorSetup: hero, difficulty, weapon, trinket and phase).
+-- The table lives for the whole map, so a reference stays valid across runs.
+function SetupChoice() return Internal("lifecycle","choice") end
 -- Equipment's run (hero, trigger, owned item records, tooltip state); Init and Cleanup replace it.
 function EquipmentRun() return Internal("equipment","run") end
 -- The story record (clues, transcript, stage) that Reset replaces, and the open scene

@@ -25,6 +25,12 @@ do
     -- summonCounts, weaponClocks, shatterReady).
     function SurvivorCombatWeapons.Attach(state) run = state end
     local Throw, AreaHit, Residue, FallPayload, Shatter
+    -- The hit kind of an area object: setProc "tag" marks an attack-tag set extra, any
+    -- other setProc or secondary an extra hit, otherwise the weapon's primary hit.
+    local function HitKind(object)
+        if object.setProc == "tag" then return "tag" end
+        return (object.setProc or object.secondary) and "secondary" or nil
+    end
     -- The reference weapon (Anya's) keeps the engine's default effect identifiers.
     local function ReferenceWeapon(w, engine)
         return w.weaponId == engines[engine].weapon
@@ -77,7 +83,7 @@ do
                 damage = damage * (1 + math.min(mode.stacks, stacks) * mode.damage)
                 record.fireFocus, record.fireFocusUntil = math.min(mode.stacks, stacks + 1), now + mode.duration
             end
-            Hit(target, damage, weapon, nil, nil, missile.statusScale)
+            Hit(target, damage, weapon, nil, missile.statusScale)
             if evolution == "burst" and RunSession.IsRunning() then
                 CreateObject({identifier = "hsFireBurst", x = x, y = y, z = z, life = 0.4,
                     isAnonymous = true, selfInteractions = ZoneLifetime}, SurvivorConfig.fireBurstModel, 0.14)
@@ -88,7 +94,7 @@ do
                 end
                 ReleaseCandidates(candidates)
                 table.sort(victims, function(a, b) return GetHandleId(a) < GetHandleId(b) end)
-                for i = 1, math.min(mode.targets, #victims) do Hit(victims[i], damage * mode.damage, weapon, true) end
+                for i = 1, math.min(mode.targets, #victims) do Hit(victims[i], damage * mode.damage, weapon, "secondary") end
             end
             return dt
         end
@@ -100,7 +106,7 @@ do
         if GroundTarget(enemy) then
             local dx, dy = GetUnitX(enemy) - zone.x, GetUnitY(enemy) - zone.y
             if dx * dx + dy * dy <= zone.radius * zone.radius then
-                Hit(enemy, Sets.ZoneRampDamage(zone, enemy, zone.damage), zone.weapon, nil, nil, zone.statusScale)
+                Hit(enemy, Sets.ZoneRampDamage(zone, enemy, zone.damage), zone.weapon, nil, zone.statusScale)
             end
         end
         return interval
@@ -167,7 +173,7 @@ do
                 life = SurvivorConfig.chainHitDuration,
                 isStationary = true, isAnonymous = true, selfInteractions = ZoneLifetime},
                 w.model or SurvivorConfig.chainHitModel, SurvivorConfig.chainHitScale)
-            Hit(target, damage, weapon, nil, nil, w.statusScale)
+            Hit(target, damage, weapon, nil, w.statusScale)
             if relayHits and Enemy(target) then relayHits[#relayHits + 1] = {unit = target, damage = damage} end
             x, y, z, range = tx, ty, tz, w.jumpRange
             damage = damage * SurvivorConfig.chainFalloff
@@ -247,7 +253,7 @@ do
             if AttackTarget(u) then
                 checked = checked + 1
                 local dx, dy = GetUnitX(u) - x, GetUnitY(u) - y
-                if dx * dx + dy * dy <= radius * radius then Hit(u, damage, strike.weapon, nil, nil, strike.statusScale) end
+                if dx * dx + dy * dy <= radius * radius then Hit(u, damage, strike.weapon, nil, strike.statusScale) end
             end
         end
         ReleaseCandidates(candidates)
@@ -320,7 +326,7 @@ do
                     local tx, ty, tz = ImpactPoint(u)
                     CreateObject({identifier = "hsSlashHit", x = tx, y = ty, z = tz, life = 0.4,
                         isAnonymous = true, selfInteractions = ZoneLifetime}, area.hitModel or SurvivorConfig.slashModel, area.scale)
-                    Hit(u, area.damage, area.weapon, nil, nil, area.statusScale)
+                    Hit(u, area.damage, area.weapon, nil, area.statusScale)
                 end
             end
         end
@@ -427,7 +433,7 @@ do
                 local dz = object.spherical and z - object.z or 0
                 if dx * dx + dy * dy + dz * dz <= object.radius ^ 2 then
                     local damage = Sets.HomingDamage(object, Sets.ZoneRampDamage(object, u, amount))
-                    Hit(u, damage, object.weapon, object.setProc, object.secondary, object.statusScale, object.status)
+                    Hit(u, damage, object.weapon, HitKind(object), object.statusScale, object.status)
                     if object.markModel and Enemy(u) then MarkUnit(u, object.markModel, object.pulse + 0.15) end
                     if object.slow > 0 then Status.Slow(u, object.slow, object.slowDuration, object.weapon) end
                 end
@@ -534,11 +540,11 @@ do
                         lightning = AddLightningEx(orb.weapon == "thunderorb" and "CLPB" or "SPLK", true, px, py, pz, tx, ty, tz)}
                     CreateObject(bolt, SurvivorConfig.chainHitModel, 0.5)
                     local damage = Sets.HomingDamage(orb, orb.damage) * orb.chainFraction
-                    Hit(target, damage, orb.weapon, nil, nil, orb.statusScale)
-                    if Sets.PrimaryTagAttack(orb, "연쇄") then
+                    Hit(target, damage, orb.weapon, nil, orb.statusScale)
+                    if Sets.PrimaryTagAttack(orb, "conductor") then
                         Sets.RelayEnd(orb.weapon, Enemy(target) and target or primary, Enemy(target) and damage or Sets.HomingDamage(orb, orb.damage))
                     end
-                elseif Sets.PrimaryTagAttack(orb, "연쇄") then
+                elseif Sets.PrimaryTagAttack(orb, "conductor") then
                     Sets.RelayEnd(orb.weapon, primary, Sets.HomingDamage(orb, orb.damage))
                 end
             end
@@ -568,7 +574,7 @@ do
                 target = target, life = 3, remaining = w.range + 300, speed = 850, hitRadius = 24 * w.size,
                 damage = damage, statusScale = scale, isAnonymous = true, selfInteractions = MoveMissile}, SurvivorConfig.missileModel, 0.65 * w.size)
         elseif w.summonKind == "zombie" then
-            Hit(target, damage, summon.weapon, nil, nil, scale)
+            Hit(target, damage, summon.weapon, nil, scale)
         else
             CreateObject({identifier = "hsSummonImpact", weapon = summon.weapon, x = tx, y = ty, z = tz, life = 0.4,
                 isAnonymous = true, selfInteractions = ZoneLifetime}, w.summonKind == "banshee"
@@ -687,7 +693,7 @@ do
                     if Status.CurseStacks(run.units[u]) > 0 then damage = damage * (1 + status.returnBonus) end
                     status = {cursedBonus = status.cursedBonus, maxCurseBonus = status.maxCurseBonus, poison = 0, curse = 0, reaction = 0}
                 end
-                Hit(u, Sets.PierceDamage(blade, u, damage), blade.weapon, nil, nil, blade.statusScale, status)
+                Hit(u, Sets.PierceDamage(blade, u, damage), blade.weapon, nil, blade.statusScale, status)
             end
         end
         ReleaseCandidates(candidates)
@@ -826,7 +832,7 @@ do
             local u = hit.unit
             if AttackTarget(u) then
                 shard.hitTimes[u] = true
-                Hit(u, Sets.PierceDamage(shard, u, shard.damage), shard.weapon, false, shard.secondary, shard.statusScale)
+                Hit(u, Sets.PierceDamage(shard, u, shard.damage), shard.weapon, shard.secondary and "secondary" or nil, shard.statusScale)
                 if shard.cleaned or not RunSession.IsRunning() then return dt end
                 if shard.slow > 0 then Status.Slow(u, shard.slow, shard.slowDuration, shard.weapon) end
                 if Enemy(u) and shard.evolution == "lance" and not shard.secondary then

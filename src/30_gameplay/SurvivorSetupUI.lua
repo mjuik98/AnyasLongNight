@@ -38,14 +38,7 @@ do
         return kind == "HERO" and SurvivorConfig.heroOrder or kind == "DIFFICULTY" and SurvivorConfig.difficultyOrder
             or kind == "WEAPON" and SurvivorConfig.heroes[selected.HERO].startingWeapons or SurvivorConfig.startingTrinkets
     end
-    local function Text(parent, name, width, height, x, y)
-        local text = BlzCreateFrameByType("TEXT", name, parent, "", 0)
-        BlzFrameSetSize(text, width, height)
-        BlzFrameSetPoint(text, FRAMEPOINT_TOP, parent, FRAMEPOINT_TOP, x, y)
-        BlzFrameSetTextAlignment(text, TEXT_JUSTIFY_MIDDLE, TEXT_JUSTIFY_CENTER)
-        BlzFrameSetEnable(text, false)
-        return text
-    end
+    local Text = SurvivorUtil.TextFrame
     local function LeftText(parent, name, width, height, x, y)
         local frame = Text(parent, name, width, height, 0, 0)
         BlzFrameClearAllPoints(frame)
@@ -75,10 +68,7 @@ do
         Listen(button, FRAMEEVENT_CONTROL_CLICK, function()
             -- A clicked glue button keeps focus, and hovering another button then flickers
             -- between the two highlights. Toggling enable on the clicker drops that focus.
-            if SurvivorUtil.IsLocalPlayer() and BlzFrameGetEnable(button) then
-                BlzFrameSetEnable(button, false)
-                BlzFrameSetEnable(button, true)
-            end
+            if SurvivorUtil.IsLocalPlayer() and BlzFrameGetEnable(button) then SurvivorUtil.ReleaseFocus(button) end
             callback()
         end)
         return {frame = button, button = button, text = text}

@@ -217,6 +217,28 @@ SurvivorConfig = {
     -- Status effects applied by Putress weapons (draft values).
     status = {poisonDamage = 6, poisonTick = 0.5, poisonMax = 12, poisonDuration = 4,
         curseAmp = 0.08, curseMax = 3, curseDuration = 4, reactionDamage = 18, reactionCooldown = 0.5},
+    -- Equipment set effects resolved in combat, keyed by set id. element/tag is the set's
+    -- school: its member weapons are the ones with that element or attack tag
+    -- (SurvivorConfig.SetMember), and SurvivorEquipment derives each set's weapon list from
+    -- the same school, so no weapon id list is repeated. hits/cooldown count primary hits per
+    -- set (or per weapon), damage is the share of the triggering hit, radius is in world units.
+    setEffects = {
+        ember = {element = "화염", weapon = "flamefield", damage = 2},
+        storm = {element = "번개", hits = 6, cooldown = 2, damage = 1, searchRange = 1000},
+        frost = {element = "얼음", hits = 4, cooldown = 5, freeze = 1, bossDamage = 1},
+        blade = {element = "칼날", cooldown = 8, radius = 220, damage = 1.5},
+        apothecary = {element = "독", poisonMax = 4, spreadAt = 8, radius = 300, targets = 3},
+        gravewarden = {element = "어둠", cooldown = 1, radius = 200, damage = 1.5, curse = 1},
+        apprentice = {element = "연금술", reaction = 1.6},
+        commander = {tag = "소환", hits = 6, cooldown = 2, damage = 2},
+        bombardier = {tag = "낙하", hits = 4, cooldown = 4, fall = 0.65, damage = 0.4, radius = 0.7},
+        destroyer = {tag = "폭발", hits = 3, cooldown = 2, radius = 160, damage = 0.4},
+        tracker = {tag = "관통", step = 0.20, steps = 3},
+        pursuer = {tag = "유도", after = 0.5, damage = 1.4},
+        bulwark = {tag = "근접", duration = 3, taken = 0.85},
+        mire = {tag = "장판", step = 0.1, hits = 6},
+        conductor = {tag = "연쇄", cooldown = 2, damage = 0.6},
+    },
     -- Blend with each enemy's original RGB; slow/freeze takes priority over poison, then curse.
     statusColors = {strength = 0.6, slow = {100, 175, 255}, poison = {130, 230, 120}, curse = {190, 140, 240}},
     -- Bezier throws: control point height = distance * arc (clamped); flight time grows with distance.
@@ -392,6 +414,22 @@ do
             assert(c.weapons[id] and c.heroes[c.weapons[id].hero] == profile, "Foreign starting weapon " .. id)
         end
     end
+    for id, effect in pairs(c.setEffects) do
+        assert((effect.element ~= nil) ~= (effect.tag ~= nil), "Set effect needs one element or tag " .. id)
+        assert(effect.element == nil or c.elements[effect.element], "Unknown set effect element " .. id)
+        assert(effect.tag == nil or c.weaponTagColors[effect.tag], "Unknown set effect tag " .. id)
+    end
+end
+
+-- A set school ({element = ...} or {tag = ...}, a setEffects entry or an equipment set)
+-- holds a weapon when the weapon has that element or attack tag. Summon weapons carry an
+-- element for their colours but belong only to the summon tag set, never an element set.
+function SurvivorConfig.SetMember(school, id)
+    local weapon = SurvivorConfig.weapons[id]
+    if not school or not weapon then return false end
+    if school.element then return weapon.element == school.element and weapon.engine ~= "summon" end
+    for _, tag in ipairs(weapon.tags) do if tag == school.tag then return true end end
+    return false
 end
 
 function SurvivorConfig.EnemyScaling(stage, stageElapsed, isBoss)

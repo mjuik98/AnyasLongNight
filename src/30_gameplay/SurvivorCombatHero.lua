@@ -158,7 +158,7 @@ do
         if not RunSession.IsRunning() or now < run.escapeUntil then BlzSetEventDamage(0); return end
         if UnitTimeStopped(source) then BlzSetEventDamage(0); return end
         if Outside.RiskActive() and Enemy(source) then damage = damage * SurvivorConfig.riskChallenge.enemyDamage end
-        if MeleeGuard(now) then damage = damage * 0.85 end
+        damage = damage * MeleeGuard(now) -- Bulwark set (1 while inactive).
         if run.ward > 0 and now < run.wardUntil then
             local absorbed = math.min(run.ward, damage)
             run.ward, damage = run.ward - absorbed, damage - absorbed

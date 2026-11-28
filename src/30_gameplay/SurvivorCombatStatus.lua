@@ -134,7 +134,7 @@ do
             local x, y, z = ImpactPoint(target)
             ProcVisual(x, y, z, SurvivorConfig.reactionModel, SurvivorConfig.reactionScale, weapon)
             Hit(target, consumed * config.reactionDamage * status.reaction * stats.poisonDamage / config.poisonDamage
-                * (stats.sets.apprentice and 1.6 or 1), weapon, true)
+                * (stats.sets.apprentice and SurvivorConfig.setEffects.apprentice.reaction or 1), weapon, "secondary")
             if not Enemy(target) then
                 -- Apprentice set: a reaction kill leaves a short poison residue.
                 if stats.sets.apprentice and RunSession.IsRunning() then Residue(weapon, x, y) end
@@ -145,7 +145,7 @@ do
         if poison > 0 then
             if now >= (record.poisonUntil or 0) then record.poison, record.poisonNext, record.poisonBy = 0, now + config.poisonTick, nil end
             PoisonShares(record)
-            local total = math.min(config.poisonMax + (stats.sets.apothecary and 4 or 0), record.poison + poison)
+            local total = math.min(config.poisonMax + (stats.sets.apothecary and SurvivorConfig.setEffects.apothecary.poisonMax or 0), record.poison + poison)
             -- Stacks above the cap are dropped; existing stacks keep their weapon.
             record.poisonBy[weapon] = (record.poisonBy[weapon] or 0) + total - record.poison
             -- poisonWeapon names only the last applier (the apothecary spread's credit).
@@ -185,7 +185,7 @@ do
                         if not Enemy(u) or not RunSession.IsRunning() then break end
                         local status = stats.status and stats.status[weapon]
                         local power = status and status.tickPower or stats.poisonDamage / config.poisonDamage
-                        Hit(u, record.poisonBy[weapon] * config.poisonDamage * power * config.poisonTick, weapon, true)
+                        Hit(u, record.poisonBy[weapon] * config.poisonDamage * power * config.poisonTick, weapon, "secondary")
                     end
                 end
             end

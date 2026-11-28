@@ -24,7 +24,7 @@ for stage=1,5 do
     story,storyStage,rewards,restCalls,inventoryStops=nil,nil,0,0,0
     LifecycleRun().stage=stage;LifecycleRun().transition=nil
     LifecycleRun().hero=hero;LifecycleRun().build=build;LifecycleRun().stats=build.stats
-    SetInternal("lifecycle","selectedDifficulty","normal");LifecycleRun().rerollsRemaining=0
+    SetupChoice().difficulty="normal";LifecycleRun().rerollsRemaining=0
     CombatRun().bossDefeated=true
     for i=1,80 do EnemyAt(units,i,300,false) end
     local finished=false
@@ -596,10 +596,10 @@ SurvivorStage={Init=function()end,Apply=function()end,Cleanup=function()stageCle
 SurvivorExpedition={Reset=function()end,EndStage=function()end}
 `, [config,metrics,augments,combat,'src/20_system/RunSession.lua',lifecycle], String.raw`
 SetInternal('lifecycle','initialized',true)
-SetInternal('lifecycle','setupPhase','MENU')
-SetInternal('lifecycle','selectedDifficulty','normal')
-SetInternal('lifecycle','selectedWeapon','firebolt')
-SetInternal('lifecycle','selectedTrinket','power')
+SetupChoice().phase='MENU'
+SetupChoice().difficulty='normal'
+SetupChoice().weapon='firebolt'
+SetupChoice().trinket='power'
 local createGroup=CreateGroup
 CreateGroup=function()error('injected group initialization failure')end
 assert(not AnyasLongNight.BeginRun())
@@ -614,10 +614,10 @@ assert(world[#world].removed and CombatRun().hero==nil and CombatRun().queryGrou
 for _,trigger in ipairs(triggers)do assert(trigger.destroyed)end
 assert(AnyasLongNight.CanRetrySame() and resultReason=='error')
 -- Combat owns the hero before its own validation can fail.
-failName=false;SetInternal('lifecycle','selectedDifficulty','injected-missing')
+failName=false;SetupChoice().difficulty='injected-missing'
 assert(not AnyasLongNight.RetrySame())
 assert(world[#world].removed and CombatRun().hero==nil,'A combat validation failure still removes the created hero')
-SetInternal('lifecycle','selectedDifficulty','normal')
+SetupChoice().difficulty='normal'
 `);
 
 suite('hero death defers run teardown to the next step, a post-start or startup-pause failure shows one detailed result and a pending teardown blocks stage actions', mocks + String.raw`
@@ -661,10 +661,10 @@ SurvivorExpedition={Reset=noop,EndStage=noop,BeginStage=noop,SetPaused=noop,Step
 messages={};print=function(message)messages[#messages+1]=tostring(message)end
 `, [config,metrics,augments,combat,'src/20_system/RunSession.lua',lifecycle], String.raw`
 SetInternal('lifecycle','initialized',true)
-SetInternal('lifecycle','setupPhase','MENU')
-SetInternal('lifecycle','selectedDifficulty','normal')
-SetInternal('lifecycle','selectedWeapon','firebolt')
-SetInternal('lifecycle','selectedTrinket','power')
+SetupChoice().phase='MENU'
+SetupChoice().difficulty='normal'
+SetupChoice().weapon='firebolt'
+SetupChoice().trinket='power'
 assert(AnyasLongNight.BeginRun() and RunSession.GetState()=='STAGE_CLEAR')
 assert(RunSession.EndStageClear() and RunSession.IsRunning())
 local hero=CombatRun().hero
@@ -734,7 +734,7 @@ local function Burst(units,build)
     local apply=SurvivorCombatStatus.Apply;local hit=Internal('combat','Hit')
     local near=EnemyAt(units,100,100,false);near.life=100000
     local cursed=EnemyAt(units,100,0,false);cursed.life=100000
-    apply(cursed,'plaguedart',{curse=cfg.curseMax},1);hit(cursed,40,'plaguedart',false,false,1,{})
+    apply(cursed,'plaguedart',{curse=cfg.curseMax},1);hit(cursed,40,'plaguedart',nil,1,{})
     hits={};Kill(cursed)
     for _,h in ipairs(hits)do if h.unit==near then return true end end
     return false
@@ -957,7 +957,7 @@ local apply=SurvivorCombatStatus.Apply;local hit=Internal('combat','Hit')
 local near=EnemyAt(units,100,100,false);near.life=100000
 local cursed=EnemyAt(units,100,0,false);cursed.life=100000
 now=10 -- Past the initial soul-burst cooldown; the curse is applied at this time.
-apply(cursed,'plaguedart',{curse=SurvivorConfig.status.curseMax},1);hit(cursed,40,'plaguedart',false,false,1,{})
+apply(cursed,'plaguedart',{curse=SurvivorConfig.status.curseMax},1);hit(cursed,40,'plaguedart',nil,1,{})
 local procVisual=Internal('sets','ProcVisual')
 SetInternal('sets','ProcVisual',function()error('injected proc failure')end)
 cursed.life=0;GetTriggerUnit=function()return cursed end
@@ -1443,6 +1443,26 @@ assert(#failures==1 and failures[1]:find('injected item event failure'),'Item-ev
 SurvivorEquipment.Cleanup()
 `);
 
+suite('equipment sets and combat set effects share one school per set; summon weapons join only the summon tag set', gearMocks, [config, metrics, augments, equipment], String.raw`
+local expected={ember={'firebolt','flamefield','meteor'},storm={'chainlightning','monsoon','thunderorb'},
+    frost={'frostshard','frostnova','blizzard'},blade={'orbitblade','frontslash','returnblade'},
+    apothecary={'plaguedart','plaguetrail','corrosion','plaguepool'},gravewarden={'deathcoil','soulchain','wraithguard','shadowscythe'},
+    apprentice={'plaguejar','catalyst','boilingflask','acidvials'},commander={'banshee','shadowarcher','plaguezombie','experiment'}}
+for id,weapons in pairs(expected)do
+    assert(table.concat(SurvivorEquipmentData.sets[id].weapons,',')==table.concat(weapons,','),'Set weapons changed: '..id)
+end
+for id,set in pairs(SurvivorEquipmentData.sets)do
+    local effect=SurvivorConfig.setEffects[id]
+    if effect then assert(set.element==effect.element and set.tag==effect.tag,'Equipment and combat disagree on '..id) end
+    for weapon in pairs(SurvivorConfig.weapons)do
+        local listed=false
+        for _,member in ipairs(set.weapons)do listed=listed or member==weapon end
+        assert(listed==SurvivorConfig.SetMember(set,weapon),'Set list and combat membership differ: '..id..' '..weapon)
+        if set.element and SurvivorConfig.weapons[weapon].engine=='summon' then assert(not listed,'Summon weapon in element set '..id) end
+    end
+end
+`);
+
 suite('equipment notices are presentation: a failing notifier inside the pickup scan never ends the run', gearMocks + String.raw`
 messages={};print=function(message)messages[#messages+1]=tostring(message)end
 `, [config, metrics, augments, equipment], String.raw`
@@ -1808,7 +1828,7 @@ Kill(dead)
 assert(units[near].poison==8 and (units[far].poison or 0)==0,'Poison spreads half the stacks only to nearby enemies')
 build.stats.sets.apothecary=false;build.stats.sets.gravewarden=true
 local cursed=EnemyAt(units,100,0,false);cursed.life=100000
-apply(cursed,'plaguedart',{curse=3},1);hit(cursed,40,'plaguedart',false,false,1,{})
+apply(cursed,'plaguedart',{curse=3},1);hit(cursed,40,'plaguedart',nil,1,{})
 hits={};Kill(cursed)
 local burst=0;for _,h in ipairs(hits)do if h.unit==near then burst=burst+1 end end
 assert(burst==1 and units[near].curse==1,'Gravewarden bursts the last hit onto nearby enemies and curses them')
@@ -1818,10 +1838,10 @@ assert(#hits==0,'The soul burst waits for its one-second cooldown')
 build.stats.sets.gravewarden=false;build.stats.sets.apprentice=true
 local target=EnemyAt(units,300,0,false);target.life=100000;units[target].poison=0
 apply(target,'plaguedart',{poison=4},1);now=now+1;hits={}
-hit(target,1,'plaguedart',false,false,1,{reaction=1})
+hit(target,1,'plaguedart',nil,1,{reaction=1})
 assert(math.abs(hits[2].damage-2*cfg.reactionDamage*build.stats.poisonDamage/cfg.poisonDamage*1.6)<1e-6,'Apprentice reactions deal 60% more')
 local victim=EnemyAt(units,500,0,false);victim.life=1;apply(victim,'plaguedart',{poison=4},1);now=now+1
-local before=#actors;hit(victim,0.5,'plaguedart',false,false,1,{reaction=1})
+local before=#actors;hit(victim,0.5,'plaguedart',nil,1,{reaction=1})
 local residue;for i=before+1,#actors do if actors[i].identifier=='hsExtraZone' then residue=actors[i] end end
 assert(residue and residue.status.poison==1 and residue.x==500,'A reaction kill leaves a poison residue')
 SurvivorCombat.Cleanup()

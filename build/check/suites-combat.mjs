@@ -305,7 +305,7 @@ SurvivorCombat={BossDefeated=function()return false end,Counts=function()return 
 local step=Internal('lifecycle','Step')
 LifecycleRun().hero=CreateUnit(0,'hero',0,0,0)
 LifecycleRun().stats={weapons={}}
-SetInternal('lifecycle','selectedDifficulty','normal')
+SetupChoice().difficulty='normal'
 SetInternal('lifecycle','RefreshDamageBoard',function()end)
 for index,expected in ipairs({{120,180},{180,240},{240,300},{240,300},{240,300}})do
     local timing=SurvivorConfig.StageTiming(index)
@@ -327,7 +327,7 @@ end
 local wave=Internal('lifecycle','SpawnWave')
 local oldStageRates,oldMinuteRates={1,1.35,1.75,2.2,2.7},{1,1.6,2.4,3.4}
 for difficulty,weight in pairs({easy=.8,normal=1,hard=1.1})do
-    SetInternal('lifecycle','selectedDifficulty',difficulty)
+    SetupChoice().difficulty=difficulty
     for index,stageWeight in ipairs(oldStageRates)do
         LifecycleRun().stage=index;LifecycleRun().bossStarted=false
         for minute,timeWeight in ipairs(oldMinuteRates)do
@@ -1153,7 +1153,7 @@ for _,weapon in ipairs({'frostnova','meteor','catalyst','plaguejar'})do
     local hero,build,units=NewCombat(weapon);build.stats.sets.destroyer=true
     local target=EnemyAt(units,100,0,false);local nearby=EnemyAt(units,120,0,false)
     local rawHit=Internal('combat','Hit')
-    local function hit(target,damage,id)rawHit(target,damage,id,nil,nil,1,{poison=0,curse=0,reaction=0})end
+    local function hit(target,damage,id)rawHit(target,damage,id,nil,1,{poison=0,curse=0,reaction=0})end
     units[target].curse,units[target].curseUntil=3,10
     for _=1,3 do hit(target,100,weapon)end
     assert(#hits==5 and math.abs(100000-nearby.life-40)<1e-8,'Exactly one small explosion after three direct hits: '..weapon)
@@ -1218,7 +1218,7 @@ for _,kind in ipairs({'destroyer','bombardier','conductor'})do
     local kills=0;CombatRun().onKill=function()kills=kills+1 end
     if kind=='destroyer'then
         local hit=Internal('combat','Hit')
-        for _=1,3 do hit(primary,100,'plaguejar',nil,nil,1,{poison=0,curse=0,reaction=0})end
+        for _=1,3 do hit(primary,100,'plaguejar',nil,1,{poison=0,curse=0,reaction=0})end
     elseif kind=='bombardier'then
         local cast=SurvivorCombatSets.RecordFallingCast
         for _=1,4 do cast('plaguejar',100,0,0,100,200,SurvivorConfig.meteorModel,.5)end
@@ -1499,22 +1499,22 @@ hit(target,10,'plaguedart')
 assert(units[target].poison==build.stats.status.plaguedart.poison and units[target].poison==2)
 hits={};now=cfg.poisonTick;SurvivorCombat.UpdateStatus(.02)
 assert(#hits==1 and math.abs(hits[1].damage-2*build.stats.poisonDamage*cfg.poisonTick)<1e-9,'Poison ticks every half second per stack')
-hit(target,10,'plaguedart',false,false,1,{curse=5})
+hit(target,10,'plaguedart',nil,1,{curse=5})
 assert(units[target].curse==cfg.curseMax,'Curse stacks cap')
-hits={};hit(target,10,'plaguedart',false,false,1,{})
+hits={};hit(target,10,'plaguedart',nil,1,{})
 assert(math.abs(hits[1].damage-10*(1+cfg.curseAmp*cfg.curseMax))<1e-9,'Cursed enemies take amplified damage')
 units[target].poison,units[target].poisonBy=8,{plaguedart=8};hits={}
-hit(target,10,'plaguedart',false,false,1,{reaction=1})
+hit(target,10,'plaguedart',nil,1,{reaction=1})
 local amp=1+cfg.curseAmp*cfg.curseMax
 assert(units[target].poison==4 and #hits==2,'Reaction consumes half of the poison')
 assert(math.abs(hits[2].damage-4*cfg.reactionDamage*build.stats.poisonDamage/cfg.poisonDamage*amp)<1e-6)
-hits={};hit(target,10,'plaguedart',false,false,1,{reaction=1})
+hits={};hit(target,10,'plaguedart',nil,1,{reaction=1})
 assert(#hits==1 and units[target].poison==4,'Reaction waits for its per-target cooldown')
-now=now+cfg.reactionCooldown;hits={};hit(target,10,'plaguedart',false,false,1,{reaction=1,reactionAll=true})
+now=now+cfg.reactionCooldown;hits={};hit(target,10,'plaguedart',nil,1,{reaction=1,reactionAll=true})
 assert(units[target].poison==0 and #hits==2,'Critical reaction consumes every stack')
-hit(target,10,'plaguedart',false,false,.5,{poison=4});assert(units[target].poison==2,'Extra attacks apply half the stacks')
-hit(target,10,'plaguedart',false,false,.5,{poison=1});assert(units[target].poison==3,'A halved stack never rounds to zero')
-hit(target,10,'plaguedart',true,false,1,{poison=4});assert(units[target].poison==3,'Set procs and ticks never add status')
+hit(target,10,'plaguedart',nil,.5,{poison=4});assert(units[target].poison==2,'Extra attacks apply half the stacks')
+hit(target,10,'plaguedart',nil,.5,{poison=1});assert(units[target].poison==3,'A halved stack never rounds to zero')
+hit(target,10,'plaguedart','secondary',1,{poison=4});assert(units[target].poison==3,'Set procs and ticks never add status')
 now=now+60;SurvivorCombat.UpdateStatus(.02)
 assert(units[target].poison==0 and next(Internal('status','poisonUnits'))==nil,'Expired poison stops ticking')
 -- Two poison weapons on one enemy: each share ticks with its own power and credit,
@@ -1523,8 +1523,8 @@ local shared=EnemyAt(units,200,0,false);shared.life=100000
 local dartPower=build.stats.status.plaguedart.tickPower
 build.stats.status.plaguejar={tickPower=dartPower*2}
 SurvivorCombat.TrackWeapons({'plaguejar'})
-hit(shared,10,'plaguedart',false,false,1,{poison=6})
-hit(shared,10,'plaguejar',false,false,1,{poison=2})
+hit(shared,10,'plaguedart',nil,1,{poison=6})
+hit(shared,10,'plaguejar',nil,1,{poison=2})
 assert(units[shared].poison==8 and units[shared].poisonBy.plaguedart==6 and units[shared].poisonBy.plaguejar==2,
     'A later weapon adds its own share instead of taking every stack')
 local function Dealt(id)return SurvivorCombat.DamageRows({id})[1].damage end
@@ -1535,7 +1535,7 @@ assert(#hits==2 and math.abs(hits[1].damage-6*unit*dartPower)<1e-6 and math.abs(
     'Each share ticks at its own weapon power, in weapon-id order')
 assert(math.abs(Dealt('plaguedart')-dart-6*unit*dartPower)<1e-6 and math.abs(Dealt('plaguejar')-jar-4*unit*dartPower)<1e-6,
     'Each share credits its own weapon')
-now=now+cfg.reactionCooldown;hit(shared,10,'plaguedart',false,false,1,{reaction=1})
+now=now+cfg.reactionCooldown;hit(shared,10,'plaguedart',nil,1,{reaction=1})
 assert(units[shared].poison==4 and units[shared].poisonBy.plaguedart==3 and units[shared].poisonBy.plaguejar==1,
     'A reaction consumes every share in proportion')
 SurvivorCombat.Cleanup()

@@ -1,6 +1,7 @@
 -- Shared runtime helpers for every module: the run owner and local-player guard, handle
--- existence checks, terrain height, non-fatal presentation calls and owner-only frame events.
--- Configuration data and its derived rules stay in SurvivorConfig.
+-- existence checks, terrain height, non-fatal presentation calls, owner-only frame events
+-- and the frame builders every UI module shares. Configuration data and its derived rules
+-- stay in SurvivorConfig.
 SurvivorUtil = {}
 do
     -- The playing hero's id and profile, read from its unit type (default hero otherwise).
@@ -64,5 +65,46 @@ do
             local ok, message = pcall(callback)
             if not ok then onError(message) end
         end)
+    end
+    -- Frame builders shared by every UI module. A display-only text, anchored by point
+    -- (FRAMEPOINT_TOP by default) to the same point of its parent; disabled so decorative
+    -- children never intercept their parent's input.
+    function SurvivorUtil.TextFrame(parent, name, width, height, x, y, point)
+        point = point or FRAMEPOINT_TOP
+        local frame = BlzCreateFrameByType("TEXT", name, parent, "", 0)
+        BlzFrameSetSize(frame, width, height)
+        BlzFrameSetPoint(frame, point, parent, point, x, y)
+        BlzFrameSetTextAlignment(frame, TEXT_JUSTIFY_MIDDLE, TEXT_JUSTIFY_CENTER)
+        BlzFrameSetEnable(frame, false)
+        return frame
+    end
+    -- A clicked button keeps focus, and hovering another one then flickers between the
+    -- two highlights; toggling enable drops that focus.
+    function SurvivorUtil.ReleaseFocus(frame)
+        BlzFrameSetEnable(frame, false)
+        BlzFrameSetEnable(frame, true)
+    end
+    -- A template backdrop that owns its geometry and the clickable content above it.
+    -- Do not put it under a BUTTON at frame level 0.
+    function SurvivorUtil.Backdrop(parent, template, context, width, height)
+        local skin = BlzCreateFrame(template, parent, 0, context)
+        assert(SurvivorUtil.ValidFrame(skin), "Missing UI backdrop: " .. template)
+        BlzFrameSetSize(skin, width, height)
+        BlzFrameSetAlpha(skin, 255)
+        BlzFrameSetLevel(skin, 2)
+        BlzFrameSetVisible(skin, true)
+        return skin
+    end
+    -- A fully transparent BACKDROP groups a tooltip-skinned panel without a mouse surface.
+    function SurvivorUtil.FramedPanel(parent, name, context, width, height)
+        local frame = BlzCreateFrameByType("BACKDROP", name, parent, "", 0)
+        BlzFrameSetTexture(frame, "AnyasLongNightUI\\Transparent.tga", 0, true)
+        BlzFrameSetSize(frame, width, height)
+        BlzFrameSetEnable(frame, false)
+        local skin = SurvivorUtil.Backdrop(frame, "CustomTooltipBackgroundTemplate", context, width, height)
+        BlzFrameSetAllPoints(skin, frame)
+        BlzFrameSetLevel(skin, 1)
+        BlzFrameSetEnable(skin, false)
+        return frame
     end
 end

@@ -374,8 +374,13 @@ do
         local x, y = px - ax - t * dx, py - ay - t * dy
         return x * x + y * y
     end
+    -- kind: nil for a primary weapon hit, which alone fires set procs and applies the weapon's
+    -- status; "secondary" for an extra hit (set procs, evolution splashes, status ticks); "tag"
+    -- for an attack-tag set extra, which status-death procs also skip (TagSecondary).
     -- status = the weapon's live status entry; statusOverride replaces it (residues, ticks).
-    local function Hit(target, amount, weapon, setProc, secondary, statusScale, statusOverride)
+    local HIT_KINDS = {secondary = true, tag = true}
+    local function Hit(target, amount, weapon, kind, statusScale, statusOverride)
+        assert(kind == nil or HIT_KINDS[kind], "Unknown hit kind")
         -- Supplies take one point per hit, without weapon damage, status or set procs.
         if RunSession.IsRunning() and Alive(run.hero) and AttackTarget(target) and run.units[target].bonus then
             if amount > 0 then UnitDamageTarget(run.hero, target, 1, false, false, ATTACK_TYPE_NORMAL, DAMAGE_TYPE_MAGIC, WEAPON_TYPE_WHOKNOWS) end
@@ -393,8 +398,8 @@ do
             local before = math.max(0, GetWidgetLife(target))
             local isBoss = run.units[target].boss
             local previous, previousTag = run.hitSecondary, run.tagSecondary
-            run.hitSecondary = setProc and true or secondary == true
-            run.tagSecondary = setProc == "tag"
+            run.hitSecondary = kind ~= nil
+            run.tagSecondary = kind == "tag"
             UnitDamageTarget(run.hero, target, amount, false, false, ATTACK_TYPE_NORMAL, DAMAGE_TYPE_MAGIC, WEAPON_TYPE_WHOKNOWS)
             run.hitSecondary, run.tagSecondary = previous, previousTag
             -- The damage/death events may have ended the run or released this unit.
@@ -408,8 +413,8 @@ do
                 if isBoss then data.bossDamage = data.bossDamage + actual end
             end
             if not RunSession.IsRunning() then return end -- No new procs once teardown is pending.
-            if not setProc and not secondary and actual > 0 then Sets.SetHit(target, amount, weapon, baseAmount) end
-            if status and not setProc and not secondary then Status.Apply(target, weapon, status, statusScale or 1) end
+            if kind == nil and actual > 0 then Sets.SetHit(target, amount, weapon, baseAmount) end
+            if status and kind == nil then Status.Apply(target, weapon, status, statusScale or 1) end
         end
     end
     function SurvivorCombat.UpdateStatus(dt)

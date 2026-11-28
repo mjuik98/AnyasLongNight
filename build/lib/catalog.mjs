@@ -60,8 +60,8 @@ function loadRuntimeTooltipCatalog(snapshots, weapons) {
         lua.lua_setglobal(state,to_luastring('EmitItemTooltip'));
         const chunks = [['catalog natives','function FourCC(value)return value end\nALICE_Config={MIN_INTERVAL=.02}'],
             ['talents',talentLua(loadTalentCatalog(snapshots))]];
-        for (const name of ['src/00_bootstrap/SurvivorConfig.lua','src/00_bootstrap/SurvivorUtil.lua','src/20_system/SurvivorAugments.lua',
-            ...(weapons ? [] : ['src/20_system/SurvivorEquipment.lua'])]) {
+        for (const name of ['src/00_bootstrap/SurvivorConfig.lua','src/00_bootstrap/SurvivorUtil.lua','src/20_system/SurvivorAugmentsData.lua','src/20_system/SurvivorAugments.lua',
+            ...(weapons ? [] : ['src/20_system/SurvivorEquipmentData.lua','src/20_system/SurvivorEquipment.lua'])]) {
             const absolute = path.join(root,name), bytes = fs.readFileSync(absolute);
             if(snapshots.has(absolute))assert.deepEqual(snapshots.get(absolute),bytes,'Tooltip source changed: '+name);
             else snapshots.set(absolute,bytes);

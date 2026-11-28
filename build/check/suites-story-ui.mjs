@@ -1793,7 +1793,7 @@ SurvivorCombat={BossDefeated=function()return false end,Counts=function()return 
 local step=Internal('lifecycle','Step')
 LifecycleRun().hero=CreateUnit(0,'hero',0,0,0)
 LifecycleRun().stats={weapons={}}
-SetInternal('lifecycle','selectedDifficulty','normal');SetInternal('lifecycle','RefreshDamageBoard',function()end)
+SetupChoice().difficulty='normal';SetInternal('lifecycle','RefreshDamageBoard',function()end)
 SetInternal('lifecycle','SpawnWave',function()casts[#casts+1]='wave' end)
 LifecycleRun().stage=1;LifecycleRun().stageStarted=0;LifecycleRun().bossStarted=false;LifecycleRun().nextElite=45
 state='RUNNING'
@@ -1961,7 +1961,7 @@ local hero=LifecycleRun().hero
 assert(hero and not hero.removed and RunSession.GetState()=='STAGE_CLEAR'and halted and expeditionPaused)
 local build=LifecycleRun().build
 assert(build.weapons[1]=='firebolt'and build.trinkets[1]=='power'
-    and Internal('lifecycle','selectedDifficulty')=='normal',
+    and SurvivorSetup.Difficulty()=='normal',
     'Exercise the reported firebolt and increased-damage trinket combination through actual preparation controls')
 assert(not frames.AnyasLongNightSetupShade.visible and frames.AnyasLongNightStageIntro.visible)
 assert(frames.ScriptDialogButton700.text=='장면 보기')
