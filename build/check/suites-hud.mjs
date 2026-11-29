@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {root} from '../build.mjs';
-import {augments, combat, config, metrics, suite, uiModules} from './harness.mjs';
+import {augments, combat, config, metrics, story, suite, uiModules} from './harness.mjs';
 import {presentationMocks, timeStopFilterMocks} from './mocks.mjs';
 suite('time-stop world filter fades subtly, reverses without flashes and cancels stale timers without changing UI',
     presentationMocks + timeStopFilterMocks, [config,uiModules], String.raw`
@@ -95,12 +95,12 @@ SurvivorEquipment={UIRevision=function()return 1 end,PendingRewardCount=function
     BagEntries=function()return {},0,9 end,ReadBagEntries=function()return {},0,9 end,
     Get=function(id)return {id=id,icon='icon',description='gear'}end,
     Name=function(id)return id end,Summary=function()return 'summary','set'end}
-`, [config,augments,'src/30_gameplay/SurvivorStory.lua',uiModules,
+`, [config,augments,story,uiModules,
     'src/30_gameplay/SurvivorSetupUI.lua','src/30_gameplay/SurvivorLootUI.lua'], String.raw`
 local chosen,rerolled,excluded=0,0,0
 SurvivorUI.Init(UIActions({choose=function()chosen=chosen+1;SurvivorUI.HidePanel()end,
     reroll=function()rerolled=rerolled+1 end,exclude=function()excluded=excluded+1 end}))
-SurvivorSetupUI.Init({open=function()end,select=function()end,reset=function()end,start=function()end})
+SurvivorSetupUI.Init(SetupActions())
 SurvivorLootUI.Init()
 local factors={FRAMEPOINT_CENTER={.5,.5},FRAMEPOINT_TOP={.5,1},FRAMEPOINT_BOTTOM={.5,0},
     FRAMEPOINT_TOPLEFT={0,1},FRAMEPOINT_BOTTOMLEFT={0,0},FRAMEPOINT_TOPRIGHT={1,1},
@@ -374,7 +374,7 @@ for _,name in ipairs({'BlzGetFrameByName','BlzGetOriginFrame','BlzFrameGetChild'
 end
 GetLocalPlayer=function()return 12 end
 `,
-    [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
+    [config,story,uiModules], String.raw`
 SurvivorUI.Init(UIActions())
 local hidden=Internal('hud','hiddenFrames')
 assert(#hidden==12,'Cache all named top frames, the clock and minimap controls on every client')
@@ -418,7 +418,7 @@ function BlzGetFrameByName(name,context)
     if name=='UpperButtonBarFrame'or name=='ResourceBarFrame'or name=='ConsoleTopBar'then return ` + unavailable + String.raw` end
     return lookup(name,context)
 end
-`, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
+`, [config,story,uiModules], String.raw`
 SurvivorUI.Init(UIActions())
 for i=1,5 do SurvivorUI.UpdateSpeech()end
 assert(frames.HSNotice and frames.HSEssentialHUD,'Missing optional resource handles must not interrupt map UI initialization')
@@ -443,7 +443,7 @@ function BlzFrameGetChild(frame,index)
     end
     return value
 end
-`, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
+`, [config,story,uiModules], String.raw`
 SurvivorUI.Init(UIActions())
 for i=1,5 do TickTimers()end
 local expected='` + target + String.raw`'=='GameUI'and 0 or '` + target + String.raw`'=='clock parent'and 1 or 2
@@ -468,7 +468,7 @@ function BlzFrameGetChild(frame,index)
     if frame==frames.NativeClockMinimapParent or(frame==frames.GameUI and index==5)then clockChildCalls=clockChildCalls+1 end
     return child(frame,index)
 end
-`, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
+`, [config,story,uiModules], String.raw`
 SurvivorUI.Init(UIActions())
 for i=1,5 do TickTimers()end
 assert(clockChildCalls==` + childCalls + String.raw` and frames.NativeClock.visible)
@@ -479,7 +479,7 @@ for (const absent of ['BlzFrameGetChild', 'BlzFrameGetChildrenCount']) suite('ol
     presentationMocks + String.raw`
 NativeGameUI()
 ` + absent + String.raw`=nil
-`, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
+`, [config,story,uiModules], String.raw`
 SurvivorUI.Init(UIActions())
 for i=1,5 do TickTimers()end
 assert(frames.NativeClock.visible and frames.NativeClockMinimapParent.visible)

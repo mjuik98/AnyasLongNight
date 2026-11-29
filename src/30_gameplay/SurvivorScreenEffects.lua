@@ -3,7 +3,7 @@
 -- own timers; a failed fade stops and reports once. SurvivorUI exposes these calls.
 SurvivorScreenEffects = {}
 do
-    local timeStopFilterTimer, timeStopFilterGeneration = nil, 0
+    local timeStopFilterTimer, timeStopFilterGeneration = nil, SurvivorUtil.Generation()
     local timeStopFilterActive, timeStopFilterOwned, timeStopFilterAlpha = false, false, 0
     local hitVignette, hitTimer, hitTimerRunning = nil, nil, false
     local hitAlpha, hitPeak, hitHold, hitRate = 0, 0, 0, 0
@@ -16,7 +16,7 @@ do
     end
     local StopTimer = SurvivorScreenEffects.StopTimer
     local function CancelTimeStopFilterFade()
-        timeStopFilterGeneration = timeStopFilterGeneration + 1
+        timeStopFilterGeneration.Next()
         local timer = timeStopFilterTimer
         timeStopFilterTimer = nil
         StopTimer(timer)
@@ -54,10 +54,10 @@ do
         end
         local start, elapsed = timeStopFilterAlpha, 0
         local duration = active and config.fadeIn or config.fadeOut
-        local timer, generation = CreateTimer(), timeStopFilterGeneration
+        local timer, generation = CreateTimer(), timeStopFilterGeneration.Current()
         timeStopFilterTimer = timer
         TimerStart(timer, 0.02, true, function()
-            if generation ~= timeStopFilterGeneration then return end
+            if not timeStopFilterGeneration.Is(generation) then return end
             -- Debug.try would only print here, every tick; stop the fade and report once.
             local ok, message = pcall(function()
                 elapsed = elapsed + 0.02

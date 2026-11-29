@@ -11,13 +11,18 @@ do
     local actions -- choose(slot), reroll(slot), exclude(slot) from the run owner
     -- The modal SurvivorUI shares with these cards (Build) and what the cards ask of it (Bind):
     -- frame events, cached visibility, the damage board, the native inventory state, the
-    -- expedition panel and the rest-result flag.
+    -- expedition panel, the rest-result flag, and the panel/speech/loot redraws.
     local panel, shade, resultBackdrop
     local ui
     function SurvivorChoiceUI.Bind(port) ui = port end
     local function Bind(...) return ui.Bind(...) end
     local function SetVisible(...) return ui.SetVisible(...) end
     local function DisplayDamageBoard(...) return ui.DisplayDamageBoard(...) end
+    -- Redraw the HUD and loot controls after the cards opened in this event.
+    local function RefreshAround()
+        ui.UpdateSpeech()
+        ui.RefreshLoot()
+    end
     -- Leave room for the tall Reforged console decorations below the choice controls.
     local cardTop, cardHeight = -0.045, 0.29
     function SurvivorChoiceUI.IsChoosing() return choosing end
@@ -251,13 +256,13 @@ do
         BlzFrameSetPoint(card.preview, FRAMEPOINT_TOP, card.button, FRAMEPOINT_TOP, 0, evolution and -0.219 or gear and -0.203 or upgrade and -0.168 or -0.184)
     end
     function SurvivorChoiceUI.ShowGearRewards(offers, stage, callback, title)
-        SurvivorUI.HidePanel()
+        ui.HidePanel()
         DisplayDamageBoard(false)
         SetVisible(resultBackdrop, false)
         SetRerollsVisible(false)
         BlzFrameSetVisible(heading, true)
         BlzFrameSetVisible(note, true)
-        BlzFrameSetText(heading, "|cffffcc00" .. (title or string.format("경로 확보 %d/5 · 회수한 장비 중 하나 선택", stage)) .. "|r")
+        BlzFrameSetText(heading, "|cffffcc00" .. (title or string.format("경로 확보 %d/%d · 회수한 장비 중 하나 선택", stage, SurvivorConfig.stages)) .. "|r")
         BlzFrameSetText(note, "보유 무기 연계·장비 교체 후보 우선 · 선택한 장비는 확장 인벤토리에서 장착")
         for i = 1, 3 do
             local card, entry = cards[i], SurvivorEquipment.Get(offers[i])
@@ -281,8 +286,7 @@ do
         BlzFrameSetVisible(panel, not ui.InventoryVisible())
         BlzFrameSetVisible(shade, not ui.InventoryVisible())
         BlzFrameSetAlpha(shade, 185)
-        SurvivorUI.UpdateSpeech()
-        if SurvivorLootUI then SurvivorLootUI.Refresh() end
+        RefreshAround()
     end
     function SurvivorChoiceUI.ShowChoices(offers, rewardLevel, build, remaining, rerollsRemaining)
         ResetActionFeedback()
@@ -345,8 +349,7 @@ do
         BlzFrameSetVisible(panel, not ui.InventoryVisible())
         -- Hide the previous HUD in this event, before either native UI observer
         -- ticks. Its higher-level loot/speech frames can overlap a card's edge.
-        SurvivorUI.UpdateSpeech()
-        if SurvivorLootUI then SurvivorLootUI.Refresh() end
+        RefreshAround()
     end
     -- The result screen replaces the cards: no card stays clickable behind it.
     function SurvivorChoiceUI.HideForResult()

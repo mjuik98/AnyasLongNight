@@ -1,15 +1,19 @@
 -- ALICE owns scheduling, missile actors, target enumeration and zone pairs.
 -- The run owns every created unit/effect and removes them on finish/restart.
--- This module keeps the run table, objects, hit pipeline, time stop and lifecycle.
+-- This module keeps the run table, objects, hit pipeline, pause and lifecycle.
 -- Weapon engines (SurvivorCombatWeapons), status effects (SurvivorCombatStatus), set/tag
 -- effects (SurvivorCombatSets), enemy hazards (SurvivorCombatHazards), supply crates
--- (SurvivorCombatSupplies), hero survival (SurvivorCombatHero) and enemy spawning/steering
--- (SurvivorCombatEnemies) are bound to these primitives at load and attached to each run table.
+-- (SurvivorCombatSupplies), hero survival (SurvivorCombatHero), enemy spawning/steering
+-- (SurvivorCombatEnemies), unit pauses and time stop (SurvivorCombatTime) and stage-end
+-- removal (SurvivorCombatBattlefield) are bound to these primitives at load and attached
+-- to each run table.
 SurvivorCombat = {}
 do
     local Status, Sets, Hazards = SurvivorCombatStatus, SurvivorCombatSets, SurvivorCombatHazards
     local Supplies, Hero, Enemies = SurvivorCombatSupplies, SurvivorCombatHero, SurvivorCombatEnemies
-    local Weapons = SurvivorCombatWeapons
+    local Weapons, Time, Battlefield = SurvivorCombatWeapons, SurvivorCombatTime, SurvivorCombatBattlefield
+    local UnitTimeStopped, SetUnitPause, HostileStopped = Time.UnitTimeStopped, Time.SetUnitPause, Time.HostileStopped
+    local ObjectTimeScale, TrackHostile = Time.ObjectTimeScale, Time.TrackHostile
     -- Everything combat asks of the layers above it: presentation (alerts, cues, lines and
     -- screen effects), the expedition's risk and advantage state, and the loadout's stat
     -- displays. Those modules load after combat, so each call is late-bound; the optional
@@ -53,7 +57,6 @@ do
         }
     end
     local run = NewRun()
-    local clearTimer, clearGeneration, clearing = nil, 0, false
 
     local CleanupCall = RunSession.Attempt
     -- Damage, death and pickup events fire inside UnitDamageTarget hit loops, so
@@ -97,36 +100,6 @@ do
     local function GroundEnemy(u)
         return Enemy(u) and not IsUnitType(u, UNIT_TYPE_FLYING)
     end
-    local function UnitTimeStopped(u, now)
-        local record = run.units[u]
-        return record ~= nil and record.timeStopUntil ~= nil and record.timeStopUntil > (now or RunSession.GetElapsed())
-    end
-    -- Each combat pause source names its reason (menu, timeStop, freeze, special, prop);
-    -- a unit stays paused while any holds. The native state from before the first
-    -- reason is restored once the last one ends, so outside pauses survive.
-    -- skipNative only records the reason (a dead unit keeps its last native state).
-    local function SetUnitPause(u, record, reason, active, skipNative)
-        local reasons = record.pauseReasons
-        if active then
-            if not reasons then
-                reasons = {}
-                record.pauseReasons = reasons
-                record.nativePaused = SurvivorUtil.UnitExists(u) and IsUnitPaused(u)
-            end
-            reasons[reason] = true
-        elseif reasons then
-            reasons[reason] = nil
-            if next(reasons) == nil then record.pauseReasons = nil end
-        end
-        if not skipNative and SurvivorUtil.UnitExists(u) then
-            PauseUnit(u, record.pauseReasons ~= nil or record.nativePaused == true)
-        end
-    end
-    -- A unit's own clock: run time minus the time stops it has sat through. Its attack,
-    -- trait, support and rush deadlines are kept on this clock, so a stop never shifts them.
-    local function UnitTime(record, now)
-        return (now or RunSession.GetElapsed()) - (record.stoppedFor or 0)
-    end
     -- Presentation and time-stop class per combat object identifier. Hostile objects are
     -- the enemy side: a time stop freezes them and they never dim. Friendly effects show
     -- alpha, dimmed to warningAlpha while an enemy warning is pending; color applies when
@@ -151,88 +124,6 @@ do
         assert(not object.identifier:find("Enemy") and not object.identifier:find("Boss"),
             "Unlisted hostile combat object " .. object.identifier)
         return SPELL
-    end
-    local function HostileStopped(object)
-        if not object.hostile then return false end
-        -- Keep source-bound motion synchronized with the unit's pause state.
-        if object.identifier == "hsBossSpecial" and not object.trail then return UnitTimeStopped(object.source) end
-        return RunSession.GetElapsed() < run.timeStopUntil
-    end
-    local function ObjectTimeScale(object, stopped)
-        local scale = stopped and 0 or 1
-        if object.visual then BlzSetSpecialEffectTimeScale(object.visual, scale) end
-        if object.markers then
-            for _, effect in ipairs(object.markers) do BlzSetSpecialEffectTimeScale(effect, scale) end
-        end
-        object.timeStopVisualFrozen = stopped
-    end
-    local function TrackHostile(object)
-        object.hostile = ObjectStyle(object).hostile == true
-        if object.hostile then
-            run.hostileObjects[object] = true
-            ObjectTimeScale(object, run.frozen or HostileStopped(object))
-        end
-    end
-    local function StopUnitTime(u, record, deadline)
-        local now = RunSession.GetElapsed()
-        if deadline <= now or not Enemy(u) then return end
-        if not record.timeStopUntil then record.timeStopStarted = now end
-        record.timeStopUntil = deadline
-        run.timeStopUnits[u] = true
-        SetUnitPause(u, record, "timeStop", true)
-        SetUnitTimeScale(u, 0)
-        Status.Color(u, record, true)
-        if record.cosmetic then BlzSetSpecialEffectTimeScale(record.cosmetic, 0) end
-    end
-    local function ReleaseUnitTime(u, record, now)
-        local duration = math.max(0, math.min(now, record.timeStopUntil) - record.timeStopStarted)
-        record.stoppedFor = (record.stoppedFor or 0) + duration
-        if SurvivorUtil.UnitExists(u) then Status.Color(u, record, false) end
-        local alive = Alive(u)
-        SetUnitPause(u, record, "timeStop", false, not alive)
-        if alive then
-            SetUnitTimeScale(u, run.frozen and 0 or 1)
-            if record.cosmetic then BlzSetSpecialEffectTimeScale(record.cosmetic, run.frozen and 0 or 1) end
-        end
-        record.timeStopUntil, record.timeStopStarted = nil, nil
-        run.timeStopUnits[u] = nil
-    end
-    local function RefreshTimeStopFilter(immediate)
-        outside.TimeStopFilter(not immediate and not run.frozen and RunSession.IsRunning()
-            and RunSession.GetElapsed() < run.timeStopUntil, immediate)
-    end
-    local function UpdateTimeStop(now, force)
-        if run.timeStopUntil == 0 and next(run.timeStopUnits) == nil and not force then return end
-        for u in pairs(run.timeStopUnits) do
-            local record = run.units[u]
-            if not record or not record.alive then run.timeStopUnits[u] = nil
-            elseif now >= record.timeStopUntil then ReleaseUnitTime(u, record, now) end
-        end
-        for object in pairs(run.hostileObjects) do
-            local stopped = run.frozen or HostileStopped(object)
-            if object.timeStopVisualFrozen ~= stopped then ObjectTimeScale(object, stopped) end
-        end
-        if now >= run.timeStopUntil and next(run.timeStopUnits) == nil then run.timeStopUntil, run.timeStopBossUntil = 0, 0 end
-        RefreshTimeStopFilter()
-    end
-    local function ResetTimeStop()
-        local now = RunSession.GetElapsed()
-        for u in pairs(run.timeStopUnits) do
-            if run.units[u] then ReleaseUnitTime(u, run.units[u], now) end
-        end
-        run.timeStopUntil, run.timeStopBossUntil = 0, 0
-        RefreshTimeStopFilter(true)
-        UpdateTimeStop(now, true)
-    end
-    function SurvivorCombat.StopTime()
-        if not RunSession.IsRunning() or not Alive(run.hero) then return end
-        local now, config = RunSession.GetElapsed(), SurvivorConfig.bonusProps
-        run.timeStopUntil = math.max(run.timeStopUntil, now + config.timeStopDuration)
-        run.timeStopBossUntil = math.max(run.timeStopBossUntil, now + config.timeStopBossDuration)
-        for u, record in pairs(run.units) do
-            if Enemy(u) then StopUnitTime(u, record, record.boss and run.timeStopBossUntil or run.timeStopUntil) end
-        end
-        UpdateTimeStop(now)
     end
     -- Query the engine's current spatial index, then keep the original narrow-phase
     -- geometry. The enclosing circle also covers fast/diagonal/zero-length sweeps.
@@ -424,7 +315,7 @@ do
     function SurvivorCombat.UpdateStatus(dt)
         if not RunSession.IsRunning() or not Alive(run.hero) then return end
         if next(run.bonusItems) ~= nil then Supplies.UpdateItems(RunSession.GetElapsed()) end
-        UpdateTimeStop(RunSession.GetElapsed())
+        Time.Update(RunSession.GetElapsed())
         local started, checked = SurvivorMetrics.Begin(), 0
         SurvivorMetrics.Count("status.calls")
         local now = RunSession.GetElapsed()
@@ -511,7 +402,7 @@ do
             BlzUnitDisableAbility(run.hero, FourCC("Amov"), true, true)
         end
         run.frozen, run.inventoryFrozen = enable, interactiveHero
-        RefreshTimeStopFilter(enable)
+        Time.RefreshFilter(enable)
         for object in pairs(run.objects) do
             ObjectTimeScale(object, enable or HostileStopped(object))
         end
@@ -537,113 +428,6 @@ do
         end
         return #lines > 0 and "누적 유효 피해\n" .. table.concat(lines, "\n") or "누적 유효 피해: 없음"
     end
-    local function CancelBattlefieldClear()
-        clearGeneration, clearing = clearGeneration + 1, false
-        local timer = clearTimer
-        clearTimer = nil
-        if timer then
-            local errors = {}
-            RunSession.CancelTimer(errors, "cleanup timer", timer)
-            if #errors > 0 then error(table.concat(errors, "\n"), 0) end
-        end
-    end
-    local function RemoveEnemy(u)
-        local record = run.units[u]
-        if not record or not record.enemy then return end
-        if SurvivorUtil.UnitExists(u) then Status.Color(u, record, false, true) end
-        Status.Forget(u)
-        if record.cosmetic then DestroyEffect(record.cosmetic); record.cosmetic = nil end
-        if record.alive then run.enemyCount = math.max(0, run.enemyCount - 1) end
-        run.units[u] = nil
-        ALICE_RemoveIdentifier(u, "hsEnemy")
-        RemoveUnit(u)
-    end
-    -- Ends the stage's hero and time effects before its units and actors are removed.
-    local function EndStageEffects()
-        CancelBattlefieldClear()
-        Hero.ClearEscape()
-        Supplies.ClearItems()
-        ResetTimeStop()
-        run.ward, run.wardUntil = 0, 0
-    end
-    function SurvivorCombat.IsClearing() return clearing end
-    function SurvivorCombat.ClearBattlefieldAsync(onComplete)
-        assert(RunSession.GetState() == "STAGE_CLEAR" and not clearing, "Clear only once while combat is paused")
-        assert(type(onComplete) == "function", "Missing battlefield completion callback")
-        EndStageEffects()
-        local pending, head = {}, 1
-        for u, record in pairs(run.units) do if record.enemy or record.bonus then pending[#pending + 1] = u end end
-        local generation = clearGeneration
-        local budget = math.max(1, math.floor(SurvivorConfig.battlefieldCleanupBudget))
-        local aliceBudget = math.max(1, math.floor(SurvivorConfig.battlefieldAliceCleanupBudget))
-        clearing, clearTimer = true, CreateTimer()
-        -- ALICE is halted during stage clear. This native timer only removes owned
-        -- handles; it never advances combat time, XP, drops, or weapon lifetimes.
-        TimerStart(clearTimer, SurvivorConfig.battlefieldCleanupInterval, true, function()
-            if generation ~= clearGeneration then return end
-            if RunSession.GetState() ~= "STAGE_CLEAR" then
-                -- Debug.try would only print a failed cancel (release builds not even that).
-                local cancelled, failure = pcall(CancelBattlefieldClear)
-                if not cancelled then RunSession.Fail(failure) end
-                return
-            end
-            local started = SurvivorMetrics.Begin()
-            local ok, message = pcall(function()
-                local remainingActors = 0
-                if type(ALICE_DrainDestroyed) == "function" then
-                    local work, actors, pairs, remaining = ALICE_DrainDestroyed(aliceBudget)
-                    remainingActors = remaining
-                    SurvivorMetrics.Count("cleanup.aliceWork", work)
-                    SurvivorMetrics.Count("cleanup.aliceActors", actors)
-                    SurvivorMetrics.Count("cleanup.alicePairs", pairs)
-                end
-                -- Start the story on a separate tick after the final removal batch.
-                if next(run.objects) == nil and head > #pending and remainingActors == 0 then
-                    CancelBattlefieldClear()
-                    run.enemyCount, run.boss = 0, nil
-                    onComplete()
-                    return
-                end
-                local work = 0
-                while work < budget do
-                    local object = next(run.objects)
-                    if object then
-                        local cost = 1 + (object.markers and #object.markers or 0) + (object.lightning and 1 or 0)
-                        -- A single actor is indivisible; never combine a large actor
-                        -- with other removals when it exceeds this tick's budget.
-                        if work > 0 and work + cost > budget then break end
-                        run.objects[object] = nil
-                        ALICE_Kill(object)
-                        work = work + cost
-                        SurvivorMetrics.Count("cleanup.objects")
-                    elseif head <= #pending then
-                        local unit = pending[head]
-                        local cost = run.units[unit] and run.units[unit].cosmetic and 2 or 1
-                        if work > 0 and work + cost > budget then break end
-                        head = head + 1
-                        if run.units[unit] and run.units[unit].bonus then Supplies.Remove(unit, run.units[unit]) else RemoveEnemy(unit) end
-                        work = work + cost
-                        SurvivorMetrics.Count("cleanup.units")
-                    else break end
-                end
-                SurvivorMetrics.Count("cleanup.batches")
-                SurvivorMetrics.Count("cleanup.work", work)
-            end)
-            SurvivorMetrics.End("cleanup.tick", started)
-            if not ok then CancelBattlefieldClear(); RunSession.Fail(message) end
-        end)
-    end
-    function SurvivorCombat.ClearBattlefield()
-        EndStageEffects()
-        while next(run.objects) ~= nil do local object = next(run.objects); run.objects[object] = nil; ALICE_Kill(object) end
-        for u, record in pairs(run.units) do
-            if record.bonus then Supplies.Remove(u, record)
-            elseif record.enemy then
-                RemoveEnemy(u)
-            end
-        end
-        run.enemyCount, run.boss = 0, nil
-    end
     function SurvivorCombat.BeginStage(index, elapsed)
         assert(Alive(run.hero) and index >= 1 and index <= SurvivorConfig.stages, "Invalid stage transition")
         SurvivorCombat.ClearBattlefield()
@@ -665,6 +449,8 @@ do
     end
     -- The extracted modules work on the current run table (records, objects, stats).
     local function AttachModules()
+        Time.Attach(run)
+        Battlefield.Attach(run)
         Weapons.Attach(run)
         Status.Attach(run)
         Sets.Attach(run)
@@ -675,7 +461,7 @@ do
     end
     function SurvivorCombat.Cleanup()
         local errors = {}
-        CleanupCall(errors, "battlefield timer", CancelBattlefieldClear)
+        CleanupCall(errors, "battlefield timer", Battlefield.Cancel)
         run.onKill, run.onDeath, run.onBonus = nil, nil, nil
         if run.stats then run.stats.nativeRegenerationPaused = true end
         if SurvivorUtil.UnitExists(run.hero) then
@@ -693,7 +479,7 @@ do
         -- restarts with the run clock.
         run = NewRun()
         AttachModules()
-        CleanupCall(errors, "time stop filter", function() RefreshTimeStopFilter(true) end)
+        CleanupCall(errors, "time stop filter", function() Time.RefreshFilter(true) end)
         for item in pairs(old.bonusItems) do
             if SurvivorUtil.ItemExists(item) then CleanupCall(errors, "bonus item", function() RemoveItem(item) end) end
         end
@@ -791,8 +577,8 @@ do
     local primitives = {
         Enemy = Enemy, AttackTarget = AttackTarget, GroundTarget = GroundTarget, GroundEnemy = GroundEnemy,
         UnitTimeStopped = UnitTimeStopped, HostileStopped = HostileStopped,
-        SetUnitPause = SetUnitPause, UnitTime = UnitTime,
-        Hit = Hit, AreaHit = Weapons.AreaHit, HurtHero = Hero.HurtHero, Residue = Weapons.Residue, StopUnitTime = StopUnitTime,
+        SetUnitPause = SetUnitPause, UnitTime = Time.UnitTime, ObjectStyle = ObjectStyle,
+        Hit = Hit, AreaHit = Weapons.AreaHit, HurtHero = Hero.HurtHero, Residue = Weapons.Residue, StopUnitTime = Time.StopUnitTime,
         Candidates = Candidates, AreaCandidates = AreaCandidates, ReleaseCandidates = ReleaseCandidates,
         ImpactPoint = ImpactPoint, FaceMissile = FaceMissile, ProcVisual = Weapons.ProcVisual, FallPayload = Weapons.FallPayload,
         CreateObject = CreateObject, DestroyObject = DestroyObject, TrackHostile = TrackHostile, ZoneLifetime = ZoneLifetime,
@@ -805,6 +591,7 @@ do
         -- Friendly effects dim while any warning is pending.
         ExtendWarning = function(untilTime) run.warningUntil = math.max(run.warningUntil, untilTime) end,
     }
+    Time.Bind(primitives)
     Weapons.Bind(primitives)
     Status.Bind(primitives)
     Sets.Bind(primitives)
@@ -820,5 +607,8 @@ do
     SurvivorCombat.WardStatus, SurvivorCombat.GrantSearchRecovery = Hero.WardStatus, Hero.GrantSearchRecovery
     SurvivorCombat.StageEscapeUses, SurvivorCombat.DamageHistory, SurvivorCombat.EscapeStatus = Hero.StageEscapeUses, Hero.DamageHistory, Hero.EscapeStatus
     SurvivorCombat.WarnLava, SurvivorCombat.WarnRush = Hazards.WarnLava, Hazards.WarnRush
+    SurvivorCombat.StopTime = Time.StopTime
+    SurvivorCombat.IsClearing, SurvivorCombat.ClearBattlefieldAsync = Battlefield.IsClearing, Battlefield.ClearAsync
+    SurvivorCombat.ClearBattlefield = Battlefield.Clear
     SurvivorCombat.CastWeapon, SurvivorCombat.TickWeapons, SurvivorCombat.CastWeapons = Weapons.CastWeapon, Weapons.TickWeapons, Weapons.CastWeapons
 end

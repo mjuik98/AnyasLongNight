@@ -1,29 +1,32 @@
 -- Story presentation and the combat preparation step: full-screen narrative cards,
 -- paged conversations with their reveal/return fades, the stage introduction, and the
 -- "수색 시작" panel with its 3-second countdown. Everything here pauses combat by being
--- visible (SurvivorUI.IsNarrativeVisible). SurvivorUI binds its frame helpers at load
--- and exposes these functions under its own names.
+-- visible (SurvivorUI.IsNarrativeVisible). SurvivorUI binds its frame helpers and the hub
+-- operations this module asks for at load, and exposes these functions under its own names.
 SurvivorNarrativeUI = {}
 do
     local NativeHUD, Speech = SurvivorNativeHUD, SurvivorSpeech
     local SetVisible, SetText, Text, FramedPanel, Bind, ReleaseFocus, StopTimer
     local DisplayDamageBoard, InventoryVisible, HideCombatOverlays
+    local HidePanel, ClearSpeech, SetTimeStopFilter, RefreshLoot, TalentStatus
     function SurvivorNarrativeUI.Bind(ui)
         SetVisible, SetText, Text, FramedPanel = ui.SetVisible, ui.SetText, ui.Text, ui.FramedPanel
         Bind, ReleaseFocus, StopTimer = ui.Bind, ui.ReleaseFocus, ui.StopTimer
         DisplayDamageBoard, InventoryVisible, HideCombatOverlays = ui.DisplayDamageBoard, ui.InventoryVisible, ui.HideCombatOverlays
+        HidePanel, ClearSpeech, SetTimeStopFilter = ui.HidePanel, ui.ClearSpeech, ui.SetTimeStopFilter
+        RefreshLoot, TalentStatus = ui.RefreshLoot, ui.TalentStatus
     end
     local conversation, conversationIndex, conversationAction, conversationTitle, sceneSkip, conversationClose
     local conversationFinishLabel
     local preparationRoot, preparationButton, preparationTitle, preparationMission
     local preparationHint, preparationFooter, preparationCountdown
     local preparationReady, preparationCheck, preparationTimer
-    local preparationGeneration = 0
+    local preparationGeneration = SurvivorUtil.Generation()
     local introRoot, introTitle, introText, introContent, introSkip, introReady, caption, introFooter, storyPosition
-    local revealTimer, revealGeneration = nil, 0
-    local returnShade, returnTimer, returnGeneration = nil, nil, 0
+    local revealTimer, revealGeneration = nil, SurvivorUtil.Generation()
+    local returnShade, returnTimer, returnGeneration = nil, nil, SurvivorUtil.Generation()
     local function CancelReturnReveal()
-        returnGeneration = returnGeneration + 1
+        returnGeneration.Next()
         local timer = returnTimer
         returnTimer = nil
         if returnShade then BlzFrameSetVisible(returnShade, false) end
@@ -35,21 +38,22 @@ do
         end
     end
     local function CancelReveal()
-        revealGeneration = revealGeneration + 1
+        revealGeneration.Next()
         local timer = revealTimer
         revealTimer = nil
         StopTimer(timer)
     end
     local function CancelPreparationCountdown()
-        preparationGeneration = preparationGeneration + 1
+        preparationGeneration.Next()
         local timer = preparationTimer
         preparationTimer = nil
         StopTimer(timer)
     end
     local function RenderPreparationVisibility()
         local waiting = preparationReady ~= nil and preparationTimer == nil
-        if waiting and preparationFooter and SurvivorNativeLoadout and SurvivorNativeLoadout.TalentStatus then
-            local available, _, pending = SurvivorNativeLoadout.TalentStatus()
+        local available, _, pending
+        if waiting and preparationFooter then available, _, pending = TalentStatus() end
+        if available then
             SetText(preparationFooter, pending > 0 and "|cffffcc00특성 포인트 전달 대기 · 가방 확인|r"
                 or available > 0 and ("|cffffcc00특성 " .. available .. "포인트 · 장비·특성에서 선택|r") or "")
         end
@@ -97,10 +101,10 @@ do
         CancelReveal()
         BlzFrameSetAlpha(introRoot, 255)
         BlzFrameSetVisible(introRoot, true)
-        local timer, generation, step = CreateTimer(), revealGeneration, 0
+        local timer, generation, step = CreateTimer(), revealGeneration.Current(), 0
         revealTimer = timer
         TimerStart(timer, 0.03, true, function()
-            if generation ~= revealGeneration or not conversation or not introReady then return end
+            if not revealGeneration.Is(generation) or not conversation or not introReady then return end
             local ok, message = pcall(function()
                 step = step + 1
                 BlzFrameSetAlpha(introRoot, math.max(0, math.floor(255 * (1 - step / 15))))
@@ -118,10 +122,10 @@ do
         CancelReturnReveal()
         BlzFrameSetAlpha(returnShade, 255)
         BlzFrameSetVisible(returnShade, true)
-        local timer, generation, step = CreateTimer(), returnGeneration, 0
+        local timer, generation, step = CreateTimer(), returnGeneration.Current(), 0
         returnTimer = timer
         TimerStart(timer, 0.02, true, function()
-            if generation ~= returnGeneration then return end
+            if not returnGeneration.Is(generation) then return end
             local ok, message = pcall(function()
                 step = step + 1
                 local progress = math.min(1, step / 30)
@@ -142,7 +146,7 @@ do
         StopIntro() -- Consume before callbacks, including a second click in the same tick.
         DisplayDamageBoard(true)
         if callback then callback() end
-        if SurvivorLootUI then SurvivorLootUI.Refresh() end
+        RefreshLoot()
         -- Cleanup, camera restoration and the next panel happen in this same tick,
         -- beneath an opaque cover. Reveal the restored view without delaying gameplay callbacks.
         if returning and not introReady then RevealGameplay() end
@@ -162,15 +166,15 @@ do
             SetText(preparationFooter, "|cffffcc00가방을 먼저 닫아 주세요.|r\n수색 시작 전까지 시간은 멈춥니다.")
             return false
         end
-        local timer, generation, remaining = CreateTimer(), preparationGeneration, 3
+        local timer, generation, remaining = CreateTimer(), preparationGeneration.Current(), 3
         preparationTimer = timer
         SetText(preparationCountdown, "|cffffcc00수색 시작까지\n3|r")
         RenderPreparationVisibility()
         TimerStart(timer, 1, true, function()
-            if preparationGeneration ~= generation or not preparationReady then return end
+            if not preparationGeneration.Is(generation) or not preparationReady then return end
             local ok, message = pcall(function()
                 if preparationCheck and not preparationCheck() then
-                    SurvivorUI.InterruptCombatPreparation()
+                    SurvivorNarrativeUI.InterruptCombatPreparation()
                     return
                 end
                 remaining = remaining - 1
@@ -189,7 +193,7 @@ do
                         SetText(preparationFooter, "|cffffcc00수색을 시작하지 못했습니다.|r\n‘수색 시작’을 다시 눌러 주세요.")
                         return
                     end
-                    if SurvivorLootUI then SurvivorLootUI.Refresh() end
+                    RefreshLoot()
                 end
             end)
             if not ok then RunSession.Fail(message) end
@@ -256,7 +260,7 @@ do
         Bind(introSkip, FRAMEEVENT_CONTROL_CLICK, function()
             if not introReady then return end
             ReleaseFocus(introSkip)
-            SurvivorUI.AdvanceNarrative()
+            SurvivorNarrativeUI.AdvanceNarrative()
         end)
         sceneSkip = BlzCreateFrame("ScriptDialogButton", parent, 0, 701)
         BlzFrameSetAbsPoint(sceneSkip, FRAMEPOINT_CENTER, 0.51, 0.205)
@@ -265,7 +269,7 @@ do
         BlzFrameSetText(sceneSkip, "장면 건너뛰기")
         Bind(sceneSkip, FRAMEEVENT_CONTROL_CLICK, function()
             ReleaseFocus(sceneSkip)
-            SurvivorUI.SkipConversation()
+            SurvivorNarrativeUI.SkipConversation()
         end)
         -- A distinct action frame prevents a queued narrative click from starting combat.
         preparationRoot = FramedPanel(parent, "HSCombatPreparation", 714, 0.35, 0.235)
@@ -287,7 +291,7 @@ do
         BlzFrameSetText(preparationButton, "수색 시작")
         Bind(preparationButton, FRAMEEVENT_CONTROL_CLICK, function()
             ReleaseFocus(preparationButton)
-            SurvivorUI.BeginPreparedCombat()
+            SurvivorNarrativeUI.BeginPreparedCombat()
         end)
         preparationCountdown = Text(parent, "HSCombatCountdown", 0.30, 0.076, 0, 0)
         BlzFrameClearAllPoints(preparationCountdown)
@@ -296,9 +300,9 @@ do
         BlzFrameSetLevel(preparationCountdown, 26)
     end
     local function PrepareNarrative(title, text, onReady, footer, buttonLabel)
-        SurvivorUI.SetTimeStopFilter(false, true)
-        SurvivorUI.HidePanel()
-        SurvivorUI.ClearSpeech()
+        SetTimeStopFilter(false, true)
+        HidePanel()
+        ClearSpeech()
         DisplayDamageBoard(false)
         HideCombatOverlays()
         -- Native timed messages can render above the cinematic caption.
@@ -332,7 +336,7 @@ do
         BlzFrameSetVisible(introContent, true)
         BlzFrameSetVisible(introSkip, true)
         BlzFrameSetText(introSkip, buttonLabel or "계속")
-        if SurvivorLootUI then SurvivorLootUI.Refresh() end
+        RefreshLoot()
     end
     function SurvivorNarrativeUI.ShowNarrative(title, text, onReady, footer, buttonLabel)
         local ok, message = pcall(PrepareNarrative, title, text, onReady, footer, buttonLabel)
@@ -341,7 +345,7 @@ do
     function SurvivorNarrativeUI.ShowConversation(title, pages, onReady, onPage, onClose, finishLabel)
         assert(#pages > 0, "Conversation needs a page")
         local ok, message = pcall(function()
-            SurvivorUI.ShowNarrative(title, "", onReady)
+            SurvivorNarrativeUI.ShowNarrative(title, "", onReady)
             conversationClose = onClose
             conversationFinishLabel = finishLabel
             conversation, conversationIndex, conversationAction, conversationTitle = pages, 1, onPage, title
@@ -384,15 +388,15 @@ do
         -- Later stages open on an arrival scene; its last button leads to the preparation panel,
         -- which already repeats the mission and hint the old text card showed.
         if index > 1 then return SurvivorStory.ShowArrival(index, hero, onReady) end
-        SurvivorUI.ShowNarrative(string.format("%s\n%d / 5 · %s", SurvivorStory.title, index, SurvivorStage.Get(index).name),
+        SurvivorNarrativeUI.ShowNarrative(string.format("%s\n%d / %d · %s", SurvivorStory.title, index, SurvivorConfig.stages, SurvivorStage.Get(index).name),
             SurvivorStory.premise, function() SurvivorStory.ShowBriefing(hero, onReady) end,
             "우클릭 이동 · 무기는 자동 공격 · F10 메뉴\n" .. SurvivorStory.notice, "장면 보기")
     end
     function SurvivorNarrativeUI.ShowCombatPreparation(index, onReady, canStart)
-        SurvivorUI.SetTimeStopFilter(false, true)
+        SetTimeStopFilter(false, true)
         assert(type(onReady) == "function", "Combat preparation needs a start callback")
-        SurvivorUI.HidePanel()
-        SurvivorUI.ClearSpeech()
+        HidePanel()
+        ClearSpeech()
         DisplayDamageBoard(false)
         local theme = SurvivorStage.Get(index)
         preparationReady, preparationCheck = onReady, canStart
@@ -419,7 +423,7 @@ do
         SetText(preparationHint, hint)
         SetText(preparationFooter, "") -- Reserved for inventory warnings; the countdown explains the start.
         RenderPreparationVisibility()
-        if SurvivorLootUI then SurvivorLootUI.Refresh() end
+        RefreshLoot()
     end
     SurvivorNarrativeUI.Stop = StopIntro
     -- Redraw the preparation panel after the native inventory opened or closed.

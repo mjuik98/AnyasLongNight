@@ -41,7 +41,7 @@ do
     function SurvivorCombatHero.DamageHistory()
         local lines, now = {}, RunSession.GetElapsed()
         for _, entry in ipairs(run.recentDamage) do
-            if now - entry.time <= 8 then
+            if now - entry.time <= SurvivorConfig.damageHistory.window then
                 lines[#lines + 1] = string.format("%.1f초 전 · %s · %s", now - entry.time, entry.name,
                     entry.escaped and "그림자 탈출" or string.format("피해 %.0f", entry.damage))
             end
@@ -165,7 +165,7 @@ do
         if run.escapeReady and damage >= GetWidgetLife(hero) - 0.405 then Escape(source, now, entry)
         else BlzSetEventDamage(damage) end
         if damage > 0 then
-            if #run.recentDamage == 5 then table.remove(run.recentDamage, 1) end
+            if #run.recentDamage >= SurvivorConfig.damageHistory.entries then table.remove(run.recentDamage, 1) end
             run.recentDamage[#run.recentDamage + 1] = entry
             if not entry.escaped then
                 SurvivorUtil.Present("hit vignette", Outside.HitFlash, damage / BlzGetUnitMaxHP(hero))

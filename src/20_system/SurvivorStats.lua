@@ -231,7 +231,7 @@ do
             for key, value in pairs(entry.set) do target[key] = value end
             if target.cap and target.cap > 0 then target.count = math.min(target.cap, target.count) end
             -- mode names the combat behaviour; modeValues holds its numbers.
-            target.evolution, target.modeValues = entry.mode, entry.modeValues
+            target.mode, target.modeValues = entry.mode, entry.modeValues
             local status = result.status[weapon]
             for key, value in pairs(entry.status) do
                 if key == "poison" or key == "curse" then status[key] = status[key] + value

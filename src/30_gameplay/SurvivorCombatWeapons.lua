@@ -2,8 +2,9 @@
 -- throws, summons, orbs, shards) and the shared delivery helpers (area hits, residues,
 -- falling payloads, proc visuals). SurvivorCombat owns the run table, the object registry
 -- and the hit pipeline; it binds those primitives once and attaches each run table.
--- Every engine registers cast(id, shot) in SurvivorConfig.weaponEngines: shot is nil for
--- the weapon's own cast (its live stats), or a multicast extra attack {weapon = snapshot, index}.
+-- Every engine registers cast(id, shot) in this module's casts table; the engine settings
+-- in SurvivorConfig.weaponEngines stay data. shot is nil for the weapon's own cast (its
+-- live stats), or a multicast extra attack {weapon = snapshot, index}.
 SurvivorCombatWeapons = {}
 do
     local run = nil
@@ -11,6 +12,7 @@ do
     local Height = SurvivorUtil.TerrainZ
     local Status, Sets = SurvivorCombatStatus, SurvivorCombatSets
     local engines = SurvivorConfig.weaponEngines
+    local casts = {} -- engine name -> cast(id, shot)
     local Enemy, AttackTarget, GroundTarget, GroundEnemy, HeroYaw
     local Hit, Candidates, AreaCandidates, ReleaseCandidates, ImpactPoint, FaceMissile
     local CreateObject, DestroyObject, ZoneLifetime, SegmentDistanceSquared
@@ -31,9 +33,9 @@ do
         if object.setProc == "tag" then return "tag" end
         return (object.setProc or object.secondary) and "secondary" or nil
     end
-    -- The reference weapon (Anya's) keeps the engine's default effect identifiers.
-    local function ReferenceWeapon(w, engine)
-        return w.weaponId == engines[engine].weapon
+    -- The combat object identifier of a weapon's blades or slashes: its own actor, else its engine's.
+    local function ActorIdentifier(w, engine)
+        return SurvivorConfig.weapons[w.weaponId].actor or engines[engine].actor
     end
     -- The one cast guard of every engine: deliver(id, w, shot) receives the weapon id, its
     -- live stats or the extra attack's snapshot, and the shot.
@@ -44,6 +46,53 @@ do
             deliver(id, w, shot)
         end
     end
+    -- Evolution modes: an evolution names one by mode (SurvivorAugments evolutions) and the
+    -- weapon's stats carry it with its modeValues. Each mode names the engine that implements
+    -- it and the hooks that engine calls; an engine without a hook keeps its plain behaviour.
+    --   missile: impactDamage(values, target, damage) scales the hit, afterImpact(values,
+    --            target, x, y, z, damage, weapon) follows it.
+    --   orbit:   orbitRadius(blade, orbit), steer(blade, dt) replaces the ring's turn and
+    --            castAngle(offset) places a new blade.
+    --   pierce:  shardHit(shard, enemy) follows a primary shard hit; shatter is found by
+    --            Shatter below on a slowed enemy's death.
+    local modes = {
+        focus = {engine = "missile", impactDamage = function(values, target, damage)
+            local record, now = run.units[target], RunSession.GetElapsed()
+            local stacks = now < (record.fireFocusUntil or 0) and (record.fireFocus or 0) or 0
+            record.fireFocus, record.fireFocusUntil = math.min(values.stacks, stacks + 1), now + values.duration
+            return damage * (1 + math.min(values.stacks, stacks) * values.damage)
+        end},
+        burst = {engine = "missile", afterImpact = function(values, target, x, y, z, damage, weapon)
+            CreateObject({identifier = "hsFireBurst", x = x, y = y, z = z, life = 0.4,
+                isAnonymous = true, selfInteractions = ZoneLifetime}, SurvivorConfig.fireBurstModel, 0.14)
+            local victims, radius = {}, values.radius
+            local candidates = Candidates(x, y, x, y, radius, weapon .. ".area")
+            for _, u in ipairs(candidates) do
+                if u ~= target and Enemy(u) and (GetUnitX(u) - x)^2 + (GetUnitY(u) - y)^2 <= radius^2 then victims[#victims + 1] = u end
+            end
+            ReleaseCandidates(candidates)
+            table.sort(victims, function(a, b) return GetHandleId(a) < GetHandleId(b) end)
+            for i = 1, math.min(values.targets, #victims) do Hit(victims[i], damage * values.damage, weapon, "secondary") end
+        end},
+        pulse = {engine = "orbit", orbitRadius = function(blade, orbit)
+            local values = blade.modeValues
+            return orbit * (1 + values.swell * (1 - math.cos(blade.age * 2 * math.pi / values.period)))
+        end},
+        guard = {engine = "orbit",
+            steer = function(blade, dt)
+                local values = blade.modeValues
+                local desired = HeroYaw() + math.sin(blade.age * 2 * math.pi / blade.period) * values.sway + blade.offset
+                local delta = Atan2(math.sin(desired - blade.angle), math.cos(desired - blade.angle))
+                blade.angle = blade.angle + math.max(-dt * values.turnRate, math.min(dt * values.turnRate, delta))
+            end,
+            castAngle = function(offset) return HeroYaw() + offset end},
+        lance = {engine = "pierce", shardHit = function(shard, u)
+            local record, lance = run.units[u], shard.modeValues
+            record.spearHits = math.min(lance.hits, (record.spearHits or 0) + 1)
+            if record.spearHits >= lance.hits and Status.Freeze(u, lance.freeze) then record.spearHits = 0 end
+        end},
+        shatter = {engine = "pierce"},
+    }
     local function MoveMissile(missile)
         local dt = ALICE_Config.MIN_INTERVAL
         if not RunSession.IsRunning() or missile.cleaned then return dt end
@@ -73,29 +122,13 @@ do
         BlzSetSpecialEffectPosition(missile.visual, missile.x, missile.y, missile.z)
         -- The swept step reaches the sphere: no XY-only hits on overhead targets.
         if distance <= step + hitRadius then
-            local target, damage, evolution = missile.target, Sets.Modify("homing", missile, nil, missile.damage), missile.evolution
-            local mode, weapon = missile.modeValues, missile.weapon
+            local target, damage, hook = missile.target, Sets.Modify("homing", missile, nil, missile.damage), modes[missile.mode]
+            local values, weapon = missile.modeValues, missile.weapon
             local x, y, z = ImpactPoint(target)
             ALICE_Kill(missile)
-            if evolution == "focus" then
-                local record, now = run.units[target], RunSession.GetElapsed()
-                local stacks = now < (record.fireFocusUntil or 0) and (record.fireFocus or 0) or 0
-                damage = damage * (1 + math.min(mode.stacks, stacks) * mode.damage)
-                record.fireFocus, record.fireFocusUntil = math.min(mode.stacks, stacks + 1), now + mode.duration
-            end
+            if hook and hook.impactDamage then damage = hook.impactDamage(values, target, damage) end
             Hit(target, damage, weapon, nil, missile.statusScale)
-            if evolution == "burst" and RunSession.IsRunning() then
-                CreateObject({identifier = "hsFireBurst", x = x, y = y, z = z, life = 0.4,
-                    isAnonymous = true, selfInteractions = ZoneLifetime}, SurvivorConfig.fireBurstModel, 0.14)
-                local victims, radius = {}, mode.radius
-                local candidates = Candidates(x, y, x, y, radius, weapon .. ".area")
-                for _, u in ipairs(candidates) do
-                    if u ~= target and Enemy(u) and (GetUnitX(u) - x)^2 + (GetUnitY(u) - y)^2 <= radius^2 then victims[#victims + 1] = u end
-                end
-                ReleaseCandidates(candidates)
-                table.sort(victims, function(a, b) return GetHandleId(a) < GetHandleId(b) end)
-                for i = 1, math.min(mode.targets, #victims) do Hit(victims[i], damage * mode.damage, weapon, "secondary") end
-            end
+            if hook and hook.afterImpact and RunSession.IsRunning() then hook.afterImpact(values, target, x, y, z, damage, weapon) end
             return dt
         end
         return dt
@@ -128,7 +161,7 @@ do
             local missile = {identifier = "hsMissile", weapon = w.weaponId, statusScale = w.statusScale,
                 x = x - math.sin(yaw) * offset, y = y + math.cos(yaw) * offset, z = z, yaw = yaw,
                 owner = SurvivorUtil.Owner(), target = target, life = w.lifetime, damage = w.damage, tagExtra = extra,
-                speed = w.speed, hitRadius = w.hitRadius, remaining = w.range, evolution = w.evolution, modeValues = w.modeValues,
+                speed = w.speed, hitRadius = w.hitRadius, remaining = w.range, mode = w.mode, modeValues = w.modeValues,
                 selfInteractions = MoveMissile, isAnonymous = true}
             CreateObject(missile, w.model or SurvivorConfig.missileModel, w.scale)
             local tx, ty, tz = ImpactPoint(target)
@@ -190,12 +223,9 @@ do
         if blade.life <= 0 or not Alive(run.hero) then ALICE_Kill(blade); return dt end
         local oldX, oldY = blade.x, blade.y
         blade.age = blade.age + dt
-        local orbit = blade.orbit
-        if blade.evolution == "pulse" then orbit = orbit * (1 + 0.325 * (1 - math.cos(blade.age * 2 * math.pi / 3))) end
-        if blade.evolution == "guard" then
-            local desired = HeroYaw() + math.sin(blade.age * 2 * math.pi / blade.period) * 0.65 + blade.offset
-            local delta = Atan2(math.sin(desired - blade.angle), math.cos(desired - blade.angle))
-            blade.angle = blade.angle + math.max(-dt * 6, math.min(dt * 6, delta))
+        local orbit, hook = blade.orbit, modes[blade.mode]
+        if hook and hook.orbitRadius then orbit = hook.orbitRadius(blade, orbit) end
+        if hook and hook.steer then hook.steer(blade, dt)
         else blade.angle = (blade.angle + dt * 2 * math.pi / blade.period) % (2 * math.pi) end
         blade.x, blade.y = GetUnitX(run.hero) + math.cos(blade.angle) * orbit, GetUnitY(run.hero) + math.sin(blade.angle) * orbit
         blade.z = Height(blade.x, blade.y) + 65
@@ -220,16 +250,17 @@ do
         -- Older rings keep their own lifetime, damage and per-enemy hit history.
         local count, phase = w.count + run.stats.multiCount, RunSession.GetElapsed()
         local centerX, centerY = GetUnitX(run.hero), GetUnitY(run.hero)
-        local identifier = ReferenceWeapon(w, "orbit") and "hsBlade" or "hsWraith"
+        local identifier = ActorIdentifier(w, "orbit")
+        local hook = modes[w.mode]
         for i = 1, count do
             local angle = 2 * math.pi * (i - 1) / count + phase
             local offset = (i - (count + 1) / 2) / math.max(1, count - 1) * 0.8
-            if w.evolution == "guard" then angle = HeroYaw() + offset end
+            if hook and hook.castAngle then angle = hook.castAngle(offset) end
             local x, y = centerX + math.cos(angle) * w.radius, centerY + math.sin(angle) * w.radius
             local damage = w.damage * (i > w.count and run.stats.multiDamage or 1)
             CreateObject({identifier = identifier, weapon = w.weaponId, x = x, y = y, z = Height(x, y) + 65,
                 angle = angle, orbit = w.radius, period = w.period, damage = damage,
-                age = 0, offset = offset, evolution = w.evolution,
+                age = 0, offset = offset, mode = w.mode, modeValues = w.modeValues,
                 life = w.duration, hitRadius = w.hitRadius, hitInterval = w.hitInterval,
                 hitTimes = {}, isAnonymous = true, selfInteractions = MoveBlade}, w.model or SurvivorConfig.bladeModel, w.scale)
         end
@@ -351,7 +382,7 @@ do
             if dx * dx + dy * dy >= 1 then facing = math.atan(dy, dx) end
         end
         local sweepRadius, startAngle = radius * 0.7, facing - arc / 2
-        CreateObject({identifier = ReferenceWeapon(w, "cone") and "hsSlash" or "hsBreath", weapon = w.weaponId, originX = x, originY = y,
+        CreateObject({identifier = ActorIdentifier(w, "cone"), weapon = w.weaponId, originX = x, originY = y,
             x = x + math.cos(startAngle) * sweepRadius, y = y + math.sin(startAngle) * sweepRadius,
             z = Height(x, y) + 65, facing = facing, arc = arc, radius = sweepRadius,
             life = math.max(w.sweepTime, w.duration), sweepTime = w.sweepTime, sweepElapsed = 0,
@@ -730,8 +761,8 @@ do
         if not target then return nil end
         return target, ImpactPoint(target)
     end
-    engines.summon.cast = ProfileCast(CastSummon)
-    engines.nova.cast = ProfileCast(function(id, w, _, x, y, z)
+    casts.summon = ProfileCast(CastSummon)
+    casts.nova = ProfileCast(function(id, w, _, x, y, z)
         -- Reservoir sampling gives every living enemy in range the same chance.
         local target, count = nil, 0
         local candidates = AreaCandidates(x, y, w.range, "frostnovaSelection")
@@ -753,7 +784,7 @@ do
             slowDuration = w.duration + (w.slowDurationBonus or 0), weapon = id}, w.damage)
     end)
     -- A field lands on the target (spread for an extra attack); thrown fields arc there first.
-    engines.field.cast = ProfileCast(function(id, w, shot, x, y, z)
+    casts.field = ProfileCast(function(id, w, shot, x, y, z)
         local target, tx, ty, tz = ProfileTarget(w, x, y, AttackTarget)
         if not target then return end
         tx, ty = SpreadPoint(tx, ty, w.radius * 0.8, shot)
@@ -765,7 +796,7 @@ do
         NewZone(id, tx, ty, w, w.damage)
     end)
     -- A meteor (or a falling jar) drops on the target point and hits once on impact.
-    engines.meteor.cast = ProfileCast(function(id, w, shot, x, y, z)
+    casts.meteor = ProfileCast(function(id, w, shot, x, y, z)
         local target, tx, ty, tz = ProfileTarget(w, x, y, AttackTarget)
         if not target then return end
         tx, ty = SpreadPoint(tx, ty, w.radius * 0.8, shot)
@@ -811,8 +842,8 @@ do
         CreateObject(object, w.model or (orb and SurvivorConfig.orbModel or SurvivorConfig.bladeModel),
             w.size * (w.modelScale or 1))
     end
-    engines.orb.cast = ProfileCast(function(id, w, shot, x, y, z) LaunchProjectile(id, w, shot, x, y, z, AttackTarget, true) end)
-    engines.boomerang.cast = ProfileCast(function(id, w, shot, x, y, z) LaunchProjectile(id, w, shot, x, y, z, GroundTarget, false) end)
+    casts.orb = ProfileCast(function(id, w, shot, x, y, z) LaunchProjectile(id, w, shot, x, y, z, AttackTarget, true) end)
+    casts.boomerang = ProfileCast(function(id, w, shot, x, y, z) LaunchProjectile(id, w, shot, x, y, z, GroundTarget, false) end)
     local function MoveFrost(shard)
         local dt = ALICE_Config.MIN_INTERVAL
         if not RunSession.IsRunning() or shard.cleaned then return dt end
@@ -841,11 +872,8 @@ do
                 Hit(u, Sets.Modify("pierce", shard, u, shard.damage), shard.weapon, shard.secondary and "secondary" or nil, shard.statusScale)
                 if shard.cleaned or not RunSession.IsRunning() then return dt end
                 if shard.slow > 0 then Status.Slow(u, shard.slow, shard.slowDuration, shard.weapon) end
-                if Enemy(u) and shard.evolution == "lance" and not shard.secondary then
-                    local record, lance = run.units[u], shard.modeValues
-                    record.spearHits = math.min(lance.hits, (record.spearHits or 0) + 1)
-                    if record.spearHits >= lance.hits and Status.Freeze(u, lance.freeze) then record.spearHits = 0 end
-                end
+                local hook = modes[shard.mode]
+                if hook and hook.shardHit and Enemy(u) and not shard.secondary then hook.shardHit(shard, u) end
                 shard.pierces = shard.pierces - 1
                 if shard.pierces <= 0 then ALICE_Kill(shard); return dt end
             end
@@ -875,7 +903,7 @@ do
                 dx = sx, dy = sy, dz = dz, speed = w.speed,
                 life = w.lifetime, remaining = w.range, hitRadius = w.hitRadius,
                 damage = w.damage, pierces = w.pierce, hitTimes = {}, tagExtra = shot and shot.index ~= nil,
-                slow = w.slow, slowDuration = w.slowDuration, evolution = w.evolution, modeValues = w.modeValues,
+                slow = w.slow, slowDuration = w.slowDuration, mode = w.mode, modeValues = w.modeValues,
                 isAnonymous = true, selfInteractions = MoveFrost}
             CreateObject(shard, w.model or SurvivorConfig.frostModel, w.scale)
             FaceMissile(shard, sx, sy, dz)
@@ -888,7 +916,7 @@ do
         local id, frost
         for _, weapon in ipairs(SurvivorConfig.weaponOrder) do
             local w = run.stats.weapons[weapon]
-            if w and w.evolution == "shatter" then id, frost = weapon, w; break end
+            if w and w.mode == "shatter" then id, frost = weapon, w; break end
         end
         local now = RunSession.GetElapsed()
         if not frost or now < run.shatterReady then return end
@@ -928,21 +956,21 @@ do
             FaceMissile(shard, dx, dy, dz)
         end
     end
-    engines.missile.cast = Cast(FireMissile)
-    engines.zone.cast = Cast(CreateZone)
-    engines.chain.cast = Cast(CastChainLightning)
-    engines.orbit.cast = Cast(CastBlades)
-    engines.strike.cast = Cast(CastMonsoon)
-    engines.cone.cast = Cast(CastFrontSlash)
-    engines.pierce.cast = Cast(FireFrostShard)
-    for name, engine in pairs(engines) do assert(engine.cast, "Weapon engine needs a cast " .. name) end
+    casts.missile = Cast(FireMissile)
+    casts.zone = Cast(CreateZone)
+    casts.chain = Cast(CastChainLightning)
+    casts.orbit = Cast(CastBlades)
+    casts.strike = Cast(CastMonsoon)
+    casts.cone = Cast(CastFrontSlash)
+    casts.pierce = Cast(FireFrostShard)
+    for name in pairs(engines) do assert(casts[name], "Weapon engine needs a cast " .. name) end
     local function EngineOf(id)
         local weapon = SurvivorConfig.weapons[id]
         return weapon and engines[weapon.engine]
     end
     -- shot is nil for the weapon's own cast, or an extra attack's {weapon = snapshot, index}.
     local function DispatchWeapon(id, shot)
-        EngineOf(id).cast(id, shot)
+        casts[SurvivorConfig.weapons[id].engine](id, shot)
     end
     local function ExtraAttack(pending)
         local dt = ALICE_Config.MIN_INTERVAL
@@ -999,13 +1027,12 @@ do
     function SurvivorCombatWeapons.CastWeapons(ids)
         for _, id in ipairs(ids) do SurvivorCombatWeapons.CastWeapon(id) end
     end
-    -- Combat behaviours an evolution names by its mode (SurvivorAugments evolutions) and
-    -- the engine that implements each. A mode outside this list would silently do nothing.
-    local modeEngines = {burst = "missile", focus = "missile", pulse = "orbit", guard = "orbit", shatter = "pierce", lance = "pierce"}
+    -- Every evolution mode must be implemented by its weapon's engine (modes above);
+    -- a mode outside that table, or on another engine, would silently do nothing.
     for _, weapon in ipairs(SurvivorConfig.weaponOrder) do
         for _, id in ipairs(SurvivorAugments.Evolutions(weapon)) do
             local mode = SurvivorAugments.Get(id).mode
-            assert(mode == nil or modeEngines[mode] == SurvivorConfig.weapons[weapon].engine,
+            assert(mode == nil or modes[mode] and modes[mode].engine == SurvivorConfig.weapons[weapon].engine,
                 "Evolution mode has no combat behaviour on its engine " .. id)
         end
     end

@@ -49,3 +49,5 @@ export const uiModules = SourceRange('SurvivorScreenEffects', 'SurvivorUI');
 export const equipment = SourceRange('SurvivorEquipmentData', 'SurvivorEquipmentRewards');
 // The run lifecycle and the modules it splits out (setup choices, level rewards, chat commands).
 export const lifecycle = SourceRange('SurvivorSetup', 'AnyasLongNight');
+// The story and the scene engine that stages it.
+export const story = SourceRange('SurvivorScene', 'SurvivorStory');

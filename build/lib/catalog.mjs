@@ -61,7 +61,7 @@ function loadRuntimeTooltipCatalog(snapshots, weapons) {
         const chunks = [['catalog natives','function FourCC(value)return value end\nALICE_Config={MIN_INTERVAL=.02}'],
             ['talents',talentLua(loadTalentCatalog(snapshots))]];
         for (const name of ['src/00_bootstrap/SurvivorConfig.lua','src/00_bootstrap/SurvivorUtil.lua','src/20_system/SurvivorAugmentsData.lua','src/20_system/SurvivorStats.lua','src/20_system/SurvivorAugments.lua','src/20_system/SurvivorAugmentsText.lua',
-            ...(weapons ? [] : ['src/20_system/SurvivorEquipmentData.lua','src/20_system/SurvivorEquipment.lua'])]) {
+            ...(weapons ? [] : ['src/20_system/SurvivorEquipmentData.lua','src/20_system/SurvivorEquipmentCatalog.lua'])]) {
             const absolute = path.join(root,name), bytes = fs.readFileSync(absolute);
             if(snapshots.has(absolute))assert.deepEqual(snapshots.get(absolute),bytes,'Tooltip source changed: '+name);
             else snapshots.set(absolute,bytes);
@@ -80,8 +80,8 @@ end
 for id,raw in pairs(SurvivorConfig.trinketRawcodes)do
     EmitItemTooltip(raw,SurvivorAugments.Get(id).name,SurvivorAugmentsText.OwnedTooltip(id,SurvivorAugments.NewBuild('firebolt',id)))
 end
-for _,entry in ipairs(SurvivorEquipment.Catalog())do
-    EmitItemTooltip(entry.id,SurvivorEquipment.Name(entry.id),SurvivorEquipment.Describe(entry.id,{}),entry.icon,entry.base)
+for _,entry in ipairs(SurvivorEquipmentCatalog.Catalog())do
+    EmitItemTooltip(entry.id,SurvivorEquipmentCatalog.Name(entry.id),SurvivorEquipmentCatalog.Describe(entry.id,{}),entry.icon,entry.base)
 end
 `]);
         for(const [label,source] of chunks) {

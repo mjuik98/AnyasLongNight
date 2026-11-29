@@ -23,6 +23,19 @@ do
     local bossSnapshot
     local speechTimer, speechTimerPaused
     local frameCache = {}
+    -- The panels that load after this module (loot controls, setup screen, native loadout),
+    -- late-bound in this one place. The bound UI modules reach them only through Bind.
+    local later = {
+        RefreshLoot = function() if SurvivorLootUI then SurvivorLootUI.Refresh() end end,
+        LootExpanded = function() return SurvivorLootUI ~= nil and SurvivorLootUI.IsExpanded() end,
+        HideSetup = function() if SurvivorSetupUI then SurvivorSetupUI.Hide() end end,
+        -- available, granted, pending talent points; nil before the loadout module exists.
+        TalentStatus = function()
+            if SurvivorNativeLoadout and SurvivorNativeLoadout.TalentStatus then return SurvivorNativeLoadout.TalentStatus() end
+        end,
+    }
+    -- Redraw the loot controls after a modal opened or closed.
+    SurvivorUI.RefreshLoot = later.RefreshLoot
     SurvivorUI.SetTimeStopFilter = SurvivorScreenEffects.SetTimeStopFilter
     SurvivorUI.HitFlash = SurvivorScreenEffects.HitFlash
     SurvivorUI.ResetScreenEffects = SurvivorScreenEffects.Reset
@@ -75,7 +88,7 @@ do
         if not expeditionText then return end
         local visible = RunSession.IsRunning() and not Choice.IsChoosing() and not restVisible
             and not nativeInventoryVisible and not SurvivorUI.IsNarrativeVisible()
-            and not (SurvivorLootUI and SurvivorLootUI.IsExpanded())
+            and not later.LootExpanded()
             and (not Speech.IsSpeaking() or SurvivorExpedition.HasRiskNotice())
         local text = visible and SurvivorExpedition.Status(Speech.IsSpeaking()) or ""
         visible = visible and text ~= ""
@@ -108,7 +121,7 @@ do
     end
     local function CombatHUDVisible()
         return RunSession.IsRunning() and not nativeInventoryVisible and not Choice.IsChoosing() and not SurvivorUI.IsNarrativeVisible()
-            and not (SurvivorLootUI and SurvivorLootUI.IsExpanded())
+            and not later.LootExpanded()
     end
     local function SpeechClockRunning()
         return RunSession.IsRunning() and not Choice.IsChoosing() and not SurvivorUI.IsNarrativeVisible()
@@ -204,8 +217,16 @@ do
     end
     Speech.Bind({SetVisible = SetVisible, SetText = SetText, SetSize = SetSize, SetAbsPoint = SetAbsPoint,
         Text = Text, FramedPanel = FramedPanel})
+    -- The hub operations a bound module asks for stay late-bound: they are defined below,
+    -- and fixtures may replace them.
+    local function HidePanel() return SurvivorUI.HidePanel() end
+    local function ClearSpeech() return SurvivorUI.ClearSpeech() end
+    local function UpdateSpeech() return SurvivorUI.UpdateSpeech() end
+    local function SetTimeStopFilter(...) return SurvivorUI.SetTimeStopFilter(...) end
     Narrative.Bind({SetVisible = SetVisible, SetText = SetText, Text = Text, FramedPanel = FramedPanel,
         Bind = Bind, ReleaseFocus = ReleaseFocus, StopTimer = StopTimer, DisplayDamageBoard = DisplayDamageBoard,
+        HidePanel = HidePanel, ClearSpeech = ClearSpeech, SetTimeStopFilter = SetTimeStopFilter,
+        RefreshLoot = later.RefreshLoot, TalentStatus = later.TalentStatus,
         InventoryVisible = function() return nativeInventoryVisible end,
         HideCombatOverlays = function()
             if essentialRoot then SetVisible(essentialRoot, false) end
@@ -213,6 +234,7 @@ do
         end})
     Result.Bind({Bind = Bind})
     Choice.Bind({Bind = Bind, SetVisible = SetVisible, DisplayDamageBoard = DisplayDamageBoard,
+        HidePanel = HidePanel, UpdateSpeech = UpdateSpeech, RefreshLoot = later.RefreshLoot,
         InventoryVisible = function() return nativeInventoryVisible end,
         HideExpedition = function()
             if expeditionRoot then SetVisible(expeditionRoot, false); SetVisible(expeditionText, false) end
@@ -293,16 +315,14 @@ do
         Result.Build(resultBackdrop)
     end
     -- actions: what the run owner answers. choose(slot), reroll(slot) and exclude(slot) for
-    -- the growth cards; restart(), nextStage(), and optionally retrySame()/canRetrySame()
-    -- for the result screen (the AnyasLongNight lookup only serves isolated UI fixtures).
+    -- the growth cards; restart(), nextStage(), retrySame() and canRetrySame() for the result screen.
     function SurvivorUI.Init(actions)
         if initialized then return end
-        for _, key in ipairs({"choose", "reroll", "exclude", "restart", "nextStage"}) do
+        for _, key in ipairs({"choose", "reroll", "exclude", "restart", "nextStage", "retrySame", "canRetrySame"}) do
             assert(type(actions[key]) == "function", "SurvivorUI.Init needs the " .. key .. " action")
         end
         local resultActions = {restart = actions.restart, next = actions.nextStage,
-            retry = actions.retrySame or function() return AnyasLongNight.RetrySame() end,
-            canRetry = actions.canRetrySame or function() return AnyasLongNight.CanRetrySame() end}
+            retry = actions.retrySame, canRetry = actions.canRetrySame}
         assert(BlzLoadTOCFile("CustomTooltip.toc"), "Missing tooltip panel templates")
         NativeHUD.CacheDecorations()
         -- ConsoleUIBackdrop is above world HP bars; GameUI children can be below them.
@@ -339,7 +359,7 @@ do
         end
         Attempt(Choice.ResetFeedback)
         if expeditionRoot then Attempt(function() SetVisible(expeditionRoot, false); SetVisible(expeditionText, false) end) end
-        if SurvivorSetupUI then Attempt(SurvivorSetupUI.Hide) end
+        Attempt(later.HideSetup)
         Attempt(StopIntro)
         if initialized then
             Attempt(BlzFrameSetVisible, panel, false)

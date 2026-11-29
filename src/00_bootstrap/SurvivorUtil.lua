@@ -95,6 +95,18 @@ do
         BlzFrameSetVisible(skin, true)
         return skin
     end
+    -- A counter that tells a delayed callback (timer tick, close hook) from a newer one.
+    -- Next() starts a new generation, which retires every callback that captured an older
+    -- one; Current() is the generation to capture; Is(captured) holds until the next Next().
+    -- Map lifetime: it only grows, so a stale callback never matches a later run either.
+    function SurvivorUtil.Generation()
+        local current = 0
+        return {
+            Next = function() current = current + 1; return current end,
+            Current = function() return current end,
+            Is = function(captured) return captured == current end,
+        }
+    end
     -- A fully transparent BACKDROP groups a tooltip-skinned panel without a mouse surface.
     function SurvivorUtil.FramedPanel(parent, name, context, width, height)
         local frame = BlzCreateFrameByType("BACKDROP", name, parent, "", 0)

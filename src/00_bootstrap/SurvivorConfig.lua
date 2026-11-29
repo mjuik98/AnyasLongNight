@@ -14,6 +14,8 @@ SurvivorConfig = {
     escapeDuration = 2.5, escapeDistances = {400, 240, 120}, escapeLifeFloor = 0.30,
     -- Search reward: heals this fraction of max HP; the overflow becomes a timed ward.
     searchRecovery = {fraction = 0.25, wardDuration = 12},
+    -- The defeat page's hit log: the last `entries` hits, shown while within `window` seconds.
+    damageHistory = {window = 8, entries = 5},
     -- Guardian elites shield nearby enemies; an active risk investigation hits harder and spawns more.
     eliteGuardian = {radius = 400, damageTaken = 0.70},
     riskChallenge = {enemyDamage = 1.25, spawnRate = 1.35},
@@ -182,7 +184,7 @@ SurvivorConfig = {
             poison = {2, 2, 3, 3, 3, 4, 4}, model = [[Abilities\Weapons\ChimaeraAcidMissile\ChimaeraAcidMissile.mdl]]},
         plaguetrail = {hero = "putress", rawcode = "HsWE", tags = {"장판"}, engine = "zone", element = "독",
             poison = {1, 1, 1, 1, 1, 1, 1}, model = [[Units\Undead\PlagueCloud\PlagueCloud.mdl]]},
-        corrosion = {hero = "putress", rawcode = "HsWF", tags = {"근접"}, engine = "cone", element = "독",
+        corrosion = {hero = "putress", rawcode = "HsWF", tags = {"근접"}, engine = "cone", element = "독", actor = "hsBreath",
             poison = {3, 3, 4, 4, 4, 5, 5}, model = [[Abilities\Weapons\GreenDragonMissile\GreenDragonMissile.mdl]],
             hitModel = [[abilities\spells\undead\minddeath\mindcontroldeath.mdl]]},
         plaguepool = {hero = "putress", rawcode = "HsWG", tags = {"장판"}, engine = "field", element = "독", projectile = true, thrown = true,
@@ -192,7 +194,7 @@ SurvivorConfig = {
             curse = {1, 1, 1, 1, 1, 1, 1}, model = [[Abilities\Spells\Undead\DeathCoil\DeathCoilMissile.mdl]]},
         soulchain = {hero = "putress", rawcode = "HsWI", tags = {"연쇄"}, engine = "chain", element = "어둠",
             curse = {1, 1, 1, 1, 1, 1, 1}, lightning = "SPLK", model = [[Abilities\Spells\Undead\Curse\CurseTarget.mdl]]},
-        wraithguard = {hero = "putress", rawcode = "HsWJ", tags = {"근접"}, engine = "orbit", element = "어둠",
+        wraithguard = {hero = "putress", rawcode = "HsWJ", tags = {"근접"}, engine = "orbit", element = "어둠", actor = "hsWraith",
             cursedBonus = {0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3}, model = [[Abilities\Weapons\AvengerMissile\AvengerMissile.mdl]]},
         shadowscythe = {hero = "putress", rawcode = "HsWK", tags = {"관통"}, engine = "boomerang", element = "어둠", projectile = true,
             curse = {1, 1, 1, 1, 1, 1, 1}, returnBonus = {0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5},
@@ -277,6 +279,8 @@ SurvivorConfig = {
     -- (levels[fixed] at the weapon's level) as a damage multiplier.
     -- rewardFields: the stats a boss reward must improve for this engine ("-" = lower is better);
     -- see SurvivorEquipment HelpfulBossIndex. damageLabel renames 피해 on growth cards.
+    -- actor: the combat object identifier of the engine's blades or slashes (presentation
+    -- style in SurvivorCombat); a weapon names its own actor to replace it.
     weaponEngines = {
         missile = {weapon = "firebolt", phase = "late", single = "count", rewardFields = {"damage", "count", "range", "-interval"},
             base = {interval = 0.8, damage = 40, speed = 850, range = 1000, lifetime = 5, hitRadius = 32},
@@ -287,13 +291,13 @@ SurvivorConfig = {
         chain = {weapon = "chainlightning", phase = "late", fixed = "targets", rewardFields = {"damage", "targets", "range", "jumpRange", "-interval"},
             base = {interval = 2.2, damage = 45, range = 750, jumpRange = 350},
             levels = {power = {1, 1.3, 1.6, 1.9, 2.3, 2.6, 3}, targets = {3, 4, 5, 6, 7, 8, 9}}},
-        orbit = {weapon = "orbitblade", phase = "early", volley = true, rewardFields = {"damage", "count", "radius", "duration", "-interval"},
+        orbit = {weapon = "orbitblade", phase = "early", volley = true, actor = "hsBlade", rewardFields = {"damage", "count", "radius", "duration", "-interval"},
             base = {damage = 30, radius = 180, period = 2.4, hitRadius = 65, hitInterval = 0.45, interval = 5.0, duration = 3.0},
             levels = {power = {1, 1.3, 1.6, 2, 2.5, 2.9, 3.4}, count = {2, 2, 3, 3, 4, 4, 5}}},
         strike = {weapon = "monsoon", phase = "late", single = "count", fixed = "count", rewardFields = {"damage", "count", "range", "radius", "-interval"},
             base = {interval = 3.2, damage = 55, range = 800, radius = 150},
             levels = {power = {1, 1.3, 1.6, 1.9, 2.3, 2.6, 3}, count = {1, 1, 2, 2, 3, 3, 4}}},
-        cone = {weapon = "frontslash", phase = "late", rewardFields = {"damage", "range", "angle", "duration", "-interval"},
+        cone = {weapon = "frontslash", phase = "late", actor = "hsSlash", rewardFields = {"damage", "range", "angle", "duration", "-interval"},
             base = {interval = 1.8, damage = 65, range = 320, angle = 100},
             levels = {power = {1, 1.3, 1.6, 2, 2.5, 2.9, 3.4}}},
         pierce = {weapon = "frostshard", phase = "late", rewardFields = {"damage", "pierce", "slowDuration", "-interval"},

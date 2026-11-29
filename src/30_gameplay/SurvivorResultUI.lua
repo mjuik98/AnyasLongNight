@@ -14,6 +14,13 @@ do
     local journalPrevious, journalNext, chapterPrevious, chapterNext, journalPosition
     local restartButton, retrySame
     local restartCallback, nextCallback, retryCallback, canRetryCallback
+    -- The result pages in tab order; every page index is named here once.
+    local tabs = {
+        {key = "summary", label = "요약"}, {key = "weapons", label = "무기"}, {key = "trinkets", label = "장신구"},
+        {key = "record", label = "기록"}, {key = "journal", label = "수색"}, {key = "hits", label = "피격"},
+    }
+    local PAGE = {}
+    for index, tab in ipairs(tabs) do PAGE[tab.key] = index end
     function SurvivorResultUI.Bind(ui) Bind = ui.Bind end
     local function ResultVisible()
         local state = RunSession.GetState()
@@ -21,22 +28,22 @@ do
     end
     local function RenderResultPage(index)
         if not resultPages[index] then return end
-        if index == 5 and #journalChapters > 0 then
+        if index == PAGE.journal and #journalChapters > 0 then
             journalPages = journalChapters[journalChapter].pages
             journalIndex = math.min(journalIndex, #journalPages)
-            resultPages[5] = "|cffffcc00" .. journalChapters[journalChapter].title .. "|r\n\n" .. journalPages[journalIndex]
+            resultPages[PAGE.journal] = "|cffffcc00" .. journalChapters[journalChapter].title .. "|r\n\n" .. journalPages[journalIndex]
         end
         currentResultPage = index
-        local summary = index == 1
+        local summary = index == PAGE.summary
         BlzFrameSetVisible(resultNote, not summary)
         for _, frame in ipairs({resultSummaryInfo, resultSummaryDamage, resultSummaryRest}) do
             BlzFrameSetVisible(frame, summary)
         end
         BlzFrameSetTextAlignment(resultNote, TEXT_JUSTIFY_TOP, TEXT_JUSTIFY_LEFT)
-        BlzFrameSetSize(resultNote, 0.55, index == 5 and 0.160 or 0.195)
+        BlzFrameSetSize(resultNote, 0.55, index == PAGE.journal and 0.160 or 0.195)
         BlzFrameSetText(resultNote, resultPages[index])
         if journalPosition then
-            local visible = index == 5 and #journalChapters > 0
+            local visible = index == PAGE.journal and #journalChapters > 0
             for _, frame in ipairs({journalPrevious, journalNext, chapterPrevious, chapterNext, journalPosition}) do
                 BlzFrameSetVisible(frame, visible)
             end
@@ -53,12 +60,12 @@ do
         end
     end
     function SurvivorResultUI.NavigateJournal(pageDelta, chapterDelta)
-        if currentResultPage ~= 5 or #journalChapters == 0 then return end
+        if currentResultPage ~= PAGE.journal or #journalChapters == 0 then return end
         if chapterDelta ~= 0 then
             journalChapter = math.max(1, math.min(#journalChapters, journalChapter + chapterDelta))
             journalIndex = 1
         else journalIndex = math.max(1, math.min(#journalChapters[journalChapter].pages, journalIndex + pageDelta)) end
-        RenderResultPage(5)
+        RenderResultPage(PAGE.journal)
     end
     -- Heading, summary columns, tabs and the journal controls inside the backdrop.
     function SurvivorResultUI.Build(backdrop)
@@ -74,11 +81,11 @@ do
             BlzFrameSetTextAlignment(frame, TEXT_JUSTIFY_TOP, TEXT_JUSTIFY_LEFT)
             BlzFrameSetLevel(frame, 3)
         end
-        for i, label in ipairs({"요약", "무기", "장신구", "기록", "수색", "피격"}) do
-            local index = i
+        for i, page in ipairs(tabs) do
+            local index, label = i, page.label
             local tab = BlzCreateFrame("ScriptDialogButton", resultBackdrop, 0, 500 + i)
             BlzFrameSetSize(tab, 0.078, 0.027)
-            BlzFrameSetPoint(tab, FRAMEPOINT_TOP, resultBackdrop, FRAMEPOINT_TOP, (i - 3.5) * 0.087, -0.050)
+            BlzFrameSetPoint(tab, FRAMEPOINT_TOP, resultBackdrop, FRAMEPOINT_TOP, (i - (#tabs + 1) / 2) * 0.087, -0.050)
             BlzFrameSetLevel(tab, 3)
             resultTabs[i] = {frame = tab, label = label}
             Bind(tab, FRAMEEVENT_CONTROL_CLICK, function()
@@ -144,7 +151,7 @@ do
     function SurvivorResultUI.Show(reason, elapsed, kills, stage, bossTime, report, details, resting)
         journalPages, journalIndex, currentResultPage = {}, 1, 1
         journalChapters, journalChapter = {}, 1
-        resultTabs[5].label = "수색"
+        resultTabs[PAGE.journal].label = tabs[PAGE.journal].label
         local title = titles[reason] or "플레이 종료"
         if reason == "stage_clear" then title = "경로 확보 · " .. SurvivorStage.Get(stage).name end
         BlzFrameSetText(resultHeading, "|cffffcc00" .. title .. "|r")
@@ -156,19 +163,19 @@ do
         local info = table.concat(summary, "\n\n  ")
         local damage = (report and report ~= "" and report or "누적 유효 피해: 없음")
             :gsub("^누적 유효 피해", "|cffffcc00누적 유효 피해|r"):gsub("\n", "\n\n  ")
-        local rest = resting and "|cffffcc00휴식 안내|r · 확장 인벤토리에서 장비를 정리하세요.\n남은 장비는 다음 시작 지점에 보존 · 리롤 +1 (최대 5)" or ""
+        local rest = resting and "|cffffcc00휴식 안내|r · 확장 인벤토리에서 장비를 정리하세요.\n남은 장비는 다음 시작 지점에 보존 · 리롤 +" .. SurvivorConfig.rerollsPerStage .. " (최대 " .. SurvivorConfig.rerollCapacity .. ")" or ""
         BlzFrameSetText(resultSummaryInfo, info)
         BlzFrameSetText(resultSummaryDamage, damage)
         BlzFrameSetText(resultSummaryRest, rest)
-        resultPages = {info .. "\n\n" .. damage .. (rest ~= "" and "\n\n" .. rest or "")}
+        resultPages = {[PAGE.summary] = info .. "\n\n" .. damage .. (rest ~= "" and "\n\n" .. rest or "")}
         if details then
             local lines = {"|cffffcc00무기·진화|r"}
             for _, text in ipairs(details.weapons) do lines[#lines + 1] = text end
-            resultPages[2] = table.concat(lines, "\n")
+            resultPages[PAGE.weapons] = table.concat(lines, "\n")
             lines = {"|cffffcc00장신구|r"}
             if #details.trinkets == 0 then lines[#lines + 1] = "없음" end
             for _, text in ipairs(details.trinkets) do lines[#lines + 1] = text end
-            resultPages[3] = table.concat(lines, "\n")
+            resultPages[PAGE.trinkets] = table.concat(lines, "\n")
             lines = {"단계 / 레벨 / 처치 / 시간 / 보스전 / 탈출 발동"}
             for i, record in ipairs(details.stages) do
                 lines[#lines + 1] = string.format("%d%s · Lv.%d · %d처치 · %d:%02d · %s · %d회", i, record.cleared and " 완료" or " 실패",
@@ -178,20 +185,21 @@ do
             local first = details.firstEvolution
             lines[#lines + 1] = first and string.format("첫 진화 %d:%02d · Lv.%d · %s", math.floor(first.time / 60), math.floor(first.time % 60), first.level, first.name) or "첫 진화: 없음"
             lines[#lines + 1] = string.format("최대 관측: 적 %d · 전투 효과 %d (0.5초 간격) · 정지 시간 제외", details.peakEnemies or 0, details.peakVisuals or 0)
-            resultPages[4] = table.concat(lines, "\n")
+            resultPages[PAGE.record] = table.concat(lines, "\n")
             journalPages, journalIndex, currentResultPage = {}, 1, 1
             journalChapters = details.journalChapters or {}
             if #journalChapters == 0 then
                 journalPages[1] = "아직 확인한 단서가 없습니다."
                 journalChapters = {{title = "수색 기록", pages = journalPages}}
             end
-            resultPages[5] = journalChapters[1].pages[1]
-            resultPages[4] = resultPages[4] .. "\n그림자 탈출 발동 " .. (details.escapeUses or 0) .. "회"
-            resultPages[6] = "|cffffcc00최근 8초 · 최대 5회 피격|r\n" .. (details.damageHistory and details.damageHistory ~= "" and details.damageHistory or "기록된 피해 없음")
+            resultPages[PAGE.journal] = journalChapters[1].pages[1]
+            resultPages[PAGE.record] = resultPages[PAGE.record] .. "\n그림자 탈출 발동 " .. (details.escapeUses or 0) .. "회"
+            local history = SurvivorConfig.damageHistory
+            resultPages[PAGE.hits] = string.format("|cffffcc00최근 %d초 · 최대 %d회 피격|r\n", history.window, history.entries) .. (details.damageHistory and details.damageHistory ~= "" and details.damageHistory or "기록된 피해 없음")
                 .. "\n\n" .. (details.damageHint or "")
         end
         for i, tab in ipairs(resultTabs) do BlzFrameSetEnable(tab.frame, resultPages[i] ~= nil) end
-        RenderResultPage(reason == "defeated" and resultPages[6] and 6 or 1)
+        RenderResultPage(reason == "defeated" and resultPages[PAGE.hits] and PAGE.hits or PAGE.summary)
         BlzFrameClearAllPoints(restartButton)
         BlzFrameSetPoint(restartButton, FRAMEPOINT_TOP, resultBackdrop, FRAMEPOINT_TOP, reason == "stage_clear" and 0 or 0.14, -0.290)
         BlzFrameSetText(restartButton, reason == "stage_clear" and "다음 스테이지" or "설정 변경")

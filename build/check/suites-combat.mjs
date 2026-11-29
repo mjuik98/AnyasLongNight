@@ -898,7 +898,7 @@ local outer={};for _,hit in ipairs(hits)do if hit.damage==10 then outer[#outer+1
 local groundExpected={};for _,u in ipairs(expected)do if not u.flying then groundExpected[#groundExpected+1]=u end end
 assert(#outer==#groundExpected);for i,u in ipairs(outer)do assert(u==groundExpected[i],'Secondary nested queries preserve the outer damage order')end
 SurvivorCombat.Cleanup()
-hero,build,units=NewCombat('frostshard');build.stats.weapons.frostshard.evolution='shatter'
+hero,build,units=NewCombat('frostshard');build.stats.weapons.frostshard.mode='shatter'
 build.stats.weapons.frostshard.modeValues=SurvivorAugments.Get('frostshard_glacier').modeValues
 local dead=EnemyAt(units,0,0,false);units[dead].alive=false;dead.life=0
 local close=EnemyAt(units,60,0,false);local equalFirst=EnemyAt(units,100,0,false)
@@ -920,7 +920,7 @@ GetUnitX,GetUnitY=oldX,oldY;SurvivorCombat.Cleanup();SurvivorMetrics.Enable(fals
 
 suite('firebolt explosions preserve handle order, primary exclusion and target cap with unordered candidates', mocks,
     [config,metrics,augments,combat], String.raw`
-local hero,build,units=NewCombat('firebolt');build.stats.weapons.firebolt.evolution='burst'
+local hero,build,units=NewCombat('firebolt');build.stats.weapons.firebolt.mode='burst'
 build.stats.weapons.firebolt.modeValues=SurvivorAugments.Get('firebolt_burst').modeValues;build.stats.weapons.firebolt.count=1
 local primary=EnemyAt(units,100,0,false);local nearby,far={},{}
 for i=1,14 do nearby[i]=EnemyAt(units,100+i,0,false)end

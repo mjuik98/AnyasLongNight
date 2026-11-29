@@ -29,7 +29,7 @@ local stats=Evolved('plaguedart','괴사 주입')
 assert(stats.weapons.plaguedart.pierce==1 and stats.status.plaguedart.poison==SurvivorConfig.weapons.plaguedart.poison[7]+4)
 stats=Evolved('plaguedart','역병 산탄');assert(stats.weapons.plaguedart.count==3)
 stats=Evolved('catalyst','임계 반응');assert(stats.status.catalyst.reactionAll and math.abs(stats.status.catalyst.reaction-1.5*1.3)<1e-9)
-stats=Evolved('wraithguard','망령 군단');assert(stats.weapons.wraithguard.evolution=='pulse' and stats.weapons.orbitblade.evolution==nil)
+stats=Evolved('wraithguard','망령 군단');assert(stats.weapons.wraithguard.mode=='pulse' and stats.weapons.orbitblade.mode==nil)
 stats=Evolved('acidvials','농축 산성');assert(stats.weapons.acidvials.count==1)
 stats=Evolved('plaguejar','연쇄 폭발');assert(stats.status.plaguejar.splitJars==2)
 `);
@@ -399,10 +399,7 @@ PauseUnit=pause
 `);
 
 suite('engine regeneration stays visible in interactive panels while paused HP remains frozen', mocks + String.raw`
-function ALICE_CallPeriodic(fn)periodic=fn;return fn end
-function ALICE_DisableCallback()periodic=nil end
-function ALICE_Halt()halted=true end
-function ALICE_Resume()halted=false end
+TrackPeriodic()
 -- Deliberately regenerate even on paused units: interactive inventory heroes
 -- cannot rely on PauseUnit to freeze HP. Interactive panels must correct their
 -- frozen HP snapshot while keeping the native rate visible to ASde.

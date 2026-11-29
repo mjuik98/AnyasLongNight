@@ -194,13 +194,13 @@ function SetLocal(fn,key,v) local _,f,i=Up(fn,key); assert(f,"Missing upvalue ".
 -- write needs exactly one cell. Vendor (ALICE) internals keep using Local/SetLocal.
 local internalFiles = {
     lifecycle = {"AnyasLongNight", "SurvivorSetup"}, progression = {"SurvivorProgression"},
-    debug = {"SurvivorDebugCommands"}, combat = {"SurvivorCombat", "SurvivorCombatWeapons"},
+    debug = {"SurvivorDebugCommands"}, combat = {"SurvivorCombat", "SurvivorCombatWeapons", "SurvivorCombatTime", "SurvivorCombatBattlefield"},
     sets = {"SurvivorCombatSets"}, status = {"SurvivorCombatStatus"}, hazards = {"SurvivorCombatHazards"},
     ui = {"SurvivorUI", "SurvivorResultUI", "SurvivorChoiceUI"}, narrative = {"SurvivorNarrativeUI"}, speech = {"SurvivorSpeech"},
     screen = {"SurvivorScreenEffects"}, board = {"SurvivorDamageBoard"}, hud = {"SurvivorNativeHUD"},
     loot = {"SurvivorLootUI"}, loadout = {"SurvivorNativeLoadout"}, inventory = {"SurvivorInventoryPause"},
-    metrics = {"SurvivorMetrics"}, augments = {"SurvivorAugments", "SurvivorStats", "SurvivorAugmentsText"}, equipment = {"SurvivorEquipment", "SurvivorEquipmentRewards"},
-    story = {"SurvivorStory"}, stage = {"SurvivorStage"}, expedition = {"SurvivorExpedition"},
+    metrics = {"SurvivorMetrics"}, augments = {"SurvivorAugments", "SurvivorStats", "SurvivorAugmentsText"}, equipment = {"SurvivorEquipment", "SurvivorEquipmentCatalog", "SurvivorEquipmentRewards"},
+    story = {"SurvivorStory", "SurvivorScene"}, stage = {"SurvivorStage"}, expedition = {"SurvivorExpedition"},
 }
 -- Every function defined in the module's files that globals reach (tables up to three
 -- levels deep, closures through their upvalues); cached per module and rebuilt once on a miss.
@@ -283,9 +283,37 @@ function NewCombat(weapon)
     SurvivorCombat.TrackWeapons({weapon})
     return hero,build,CombatRun().units
 end
--- SurvivorUI.Init's run-owner actions: every one a no-op unless the fixture overrides it.
+-- SurvivorUI.Init's run-owner actions: every one a no-op unless the fixture overrides it;
+-- the retry pair answers through the fixture's AnyasLongNight table.
 function UIActions(overrides)
-    local actions={choose=function()end,reroll=function()end,exclude=function()end,restart=function()end,nextStage=function()end}
+    local actions={choose=function()end,reroll=function()end,exclude=function()end,restart=function()end,nextStage=function()end,
+        retrySame=function()return AnyasLongNight.RetrySame()end,canRetrySame=function()return AnyasLongNight.CanRetrySame()end}
+    for key,action in pairs(overrides or {})do actions[key]=action end
+    return actions
+end
+-- The session clock's ALICE hooks: periodic holds RunSession's registered step and halted
+-- the ALICE pause. TrackPeriodic(false) keeps Halt/Resume silent for suites that never
+-- read halted; a suite overrides a single hook after the call.
+function TrackPeriodic(trackHalt)
+    function ALICE_CallPeriodic(fn) periodic=fn;return fn end
+    function ALICE_DisableCallback() periodic=nil end
+    if trackHalt==false then
+        function ALICE_Halt() end
+        function ALICE_Resume() end
+    else
+        function ALICE_Halt() halted=true end
+        function ALICE_Resume() halted=false end
+    end
+end
+-- Collects printed messages (cleanup and failure reports) in messages.
+function CaptureMessages()
+    messages={};print=function(message)messages[#messages+1]=tostring(message)end
+end
+-- SurvivorSetupUI.Init's run-owner actions, likewise; the story summary pair answers
+-- through the fixture's AnyasLongNight table.
+function SetupActions(overrides)
+    local actions={open=function()end,select=function()end,reset=function()end,start=function()end,
+        isSummary=function()return AnyasLongNight.IsStorySummary()end,toggleSummary=function()return AnyasLongNight.ToggleStorySummary()end}
     for key,action in pairs(overrides or {})do actions[key]=action end
     return actions
 end

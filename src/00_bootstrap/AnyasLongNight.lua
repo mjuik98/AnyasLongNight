@@ -1,13 +1,14 @@
 -- Import at map script scope, before main() runs. TotalInitialization starts us.
 -- Prototype: one human player, movement by right-click, autonomous Lua attacks.
 -- The run lifecycle: start, gameplay step, stage transitions and finish. Setup choices
--- live in SurvivorSetup, level rewards in SurvivorProgression, chat commands in
--- SurvivorDebugCommands.
+-- live in SurvivorSetup, level rewards in SurvivorProgression, the stage's encounter
+-- schedule in SurvivorStagePacing, chat commands in SurvivorDebugCommands.
 AnyasLongNight = {}
 do
     local initialized = false
-    -- Clocks and schedules that restart with every stage (run start and NextStage).
-    -- nextHazard nil: the stage's first lava warning is still ahead (encounters[stage].lava.first).
+    -- Clocks and schedules that restart with every stage (run start and NextStage). The
+    -- encounter schedules (bossStarted, nextHazard, nextRush, nextElite, spawnBudget) are
+    -- kept by SurvivorStagePacing on this table. nextHazard nil: the stage's first lava warning is still ahead (encounters[stage].lava.first).
     -- Weapon cooldown clocks belong to combat (SurvivorCombat.TickWeapons, reset by BeginStage).
     local function ResetStageClocks(state)
         state.nextElite, state.bossStarted = SurvivorConfig.eliteInterval, false
@@ -31,7 +32,13 @@ do
         return state
     end
     local run = NewRun()
-    SurvivorProgression.Attach(run)
+    local Pacing = SurvivorStagePacing
+    -- The modules that keep their fields on the run table read and write it in place.
+    local function AttachRun()
+        SurvivorProgression.Attach(run)
+        Pacing.Attach(run)
+    end
+    AttachRun()
     local function RefreshDamageBoard()
         if run.build then SurvivorUI.UpdateDamageBoard(run.build, run.stage, RunSession.GetElapsed() - run.stageStarted, run.rerollsRemaining, SurvivorSetup.Difficulty()) end
         SurvivorUI.UpdateExpedition()
@@ -172,22 +179,7 @@ do
         -- Surface every failure only after all cleanup and the result fallback were tried.
         if #errors > 0 then error(table.concat(errors, "\n"), 0) end
     end
-    local function StartBoss(elapsed)
-        run.bossStarted = SurvivorCombat.SpawnBoss()
-        if run.bossStarted then run.bossEngagedAt = elapsed end
-    end
-    local function SpawnWave(dt, stageElapsed)
-        local rate = SurvivorConfig.SpawnRate(SurvivorSetup.Difficulty(), run.stage, stageElapsed)
-        if SurvivorExpedition.RiskActive() then rate = rate * SurvivorConfig.riskChallenge.spawnRate end
-        if run.bossStarted or rate == 0 then run.spawnBudget = 0; return end
-        run.spawnBudget = run.spawnBudget + rate * dt
-        local whole = math.floor(run.spawnBudget)
-        run.spawnBudget = run.spawnBudget - whole
-        -- Never retain failed spawns, or release an accumulated wave after the actor cap clears.
-        for _ = 1, math.min(4, whole) do
-            if not SurvivorCombat.Spawn() then run.spawnBudget = 0; break end
-        end
-    end
+    local StartBoss, SpawnWave = Pacing.StartBoss, Pacing.SpawnWave
     local function ChooseGear(index)
         if not RunSession.CanAct("STAGE_CLEAR") or run.transition ~= "reward"
             or not run.gearOffers or not run.gearOffers[index] then return false end
@@ -280,19 +272,9 @@ do
         if stageElapsed >= timing.duration then RunSession.Finish("timeout"); return end
         SurvivorExpedition.Step(dt, elapsed)
         if not RunSession.IsRunning() then return end -- A risk reward owns the choice modal.
-        local lava = SurvivorConfig.encounters[run.stage].lava
-        if lava and not run.bossStarted and stageElapsed < timing.bossStart and stageElapsed >= (run.nextHazard or lava.first) then
-            run.nextHazard = stageElapsed + lava.interval
-            SurvivorCombat.WarnLava()
-        end
-        if not run.bossStarted and stageElapsed >= run.nextRush then
-            local rush = SurvivorConfig.swarmRush
-            -- A blocked rush (crowded field, wall behind the hero) retries shortly instead of skipping its turn.
-            local warned = stageElapsed < timing.bossStart - rush.bossMargin and SurvivorCombat.WarnRush()
-            run.nextRush = stageElapsed + (warned and rush.interval or rush.retry)
-        end
+        Pacing.Warn(stageElapsed, timing)
         if SurvivorProgression.Step(dt) then return end
-        if not run.bossStarted and stageElapsed >= timing.bossStart then StartBoss(elapsed) end
+        Pacing.BossDue(elapsed, stageElapsed, timing)
         -- Weapon cooldowns advance only on ticks that reach combat. Early-phase weapons
         -- fire before status upkeep; late-phase ones after this tick's spawns.
         local early, late = SurvivorCombat.TickWeapons(dt)
@@ -309,10 +291,7 @@ do
             run.enemyClock = 0
             SurvivorCombat.UpdateEnemies(elapsed)
             if not RunSession.IsRunning() then return end
-            if not run.bossStarted and stageElapsed < timing.bossStart and stageElapsed >= run.nextElite then
-                run.nextElite = (math.floor(stageElapsed / SurvivorConfig.eliteInterval) + 1) * SurvivorConfig.eliteInterval
-                SurvivorCombat.Spawn(true)
-            end
+            Pacing.SpawnElite(stageElapsed, timing)
         end
         if run.hudClock >= 0.1 then
             run.hudClock = 0
@@ -382,7 +361,7 @@ do
         for _, failure in ipairs(cleanupErrors) do print("[AnyasLongNight cleanup] " .. failure) end
         -- The previous run is released; this run starts from a fresh record.
         run = NewRun()
-        SurvivorProgression.Attach(run)
+        AttachRun()
         SurvivorUI.BeginRun()
         local rect = bj_mapInitialPlayableArea -- Borrowed rect: never destroy it.
         local arena = {minX = GetRectMinX(rect) + 128, maxX = GetRectMaxX(rect) - 128,

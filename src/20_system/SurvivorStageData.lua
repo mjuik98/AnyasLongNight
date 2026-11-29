@@ -1,5 +1,6 @@
 -- Every stage's content in one place: its presentation (SurvivorStage.Get), the optional
--- expedition chapter (SurvivorExpedition) and its story scenes (SurvivorStory). The rules
+-- expedition chapter (SurvivorExpedition) and its story scenes (SurvivorStory) with their
+-- direction (SurvivorScene: where the actors stand and what each page does). The rules
 -- (spawns, search layout and mode, boss advantage, risk reward) stay in
 -- SurvivorConfig.encounters. Text that states a rule's number names it as {key}; the
 -- values below fill it from the rule at load, so a changed number never leaves stale text.
@@ -35,6 +36,79 @@ do
         return prop
     end
     local trailTint = {90, 95, 85}
+    -- Scene direction (SurvivorScene.Cast and Direct), relative to the scene centre.
+    --   cast: the actors in creation order, {actor, x, y, scale, speaker (portrait red,
+    --     idle), hidden (transparent until a page shows it), yaw or facing {dy, dx}}.
+    --   pages[i]: {moves, duration, cue ("steps"/"inspect" sounds), frame {x, y, distance}
+    --     camera shot, show (hidden actors this page reveals)}. A page past the list repeats
+    --     the last entry; a summary page plays the last page's entry at once.
+    -- Move(actor, x, y, faceX, faceY, options): walk to (x, y) and face the point; options
+    -- gesture ("spell" while standing), height and animated (false: carried, no walk cycle).
+    local function Move(actor, x, y, faceX, faceY, options)
+        local move = {actor = actor, x = x, y = y, face = {faceX, faceY}}
+        for name, value in pairs(options or {}) do move[name] = value end
+        return move
+    end
+    local function Speaker(actor, x, y, scale, turn)
+        local member = {actor = actor, x = x, y = y, scale = scale, speaker = true}
+        if type(turn) == "table" then member.facing = turn else member.yaw = turn end
+        return member
+    end
+    -- The interlude closing a stage: Putress reads the trail, Anya answers, Putress inspects
+    -- the stage's own detail (a sample, the order, the gate), then both set off.
+    local function InterludeDirection(detail)
+        return {
+            cast = {Speaker("anya", -180, 80, 1, 0), Speaker("putress", 150, 130, 0.95, math.pi)},
+            pages = {
+                {moves = {Move("putress", 235, 170, 320, 295)}, duration = 0.54, cue = "steps", frame = {70, 160, 1320}},
+                {moves = {Move("anya", -70, 145, 320, 295)}, duration = 0.54, cue = "steps", frame = {105, 210, 1120}},
+                {moves = {Move("putress", 235, 170, detail.x, detail.y, {gesture = "spell"})}, duration = 0.48, cue = "inspect"},
+                {moves = {Move("anya", 10, 220, 520, 360), Move("putress", 170, 210, 10, 220)},
+                    duration = 0.66, cue = "steps", frame = {160, 230, 1320}},
+            },
+        }
+    end
+    -- The arrival opening stages 2-5: both walk in together, unless Putress already waits
+    -- on the spot; the second page's speaker turns to the other, then both look ahead.
+    local function ArrivalDirection(arrival)
+        local waiting = arrival.putressWaits == true
+        local marks = {anya = {-150, 90}, putress = waiting and {150, 175} or {110, 150}}
+        local first = {Move("anya", marks.anya[1], marks.anya[2], 300, 360)}
+        if not waiting then first[2] = Move("putress", marks.putress[1], marks.putress[2], 300, 360) end
+        local speaker = arrival.pages[2].speaker == "안야" and "anya" or "putress"
+        local other = speaker == "anya" and "putress" or "anya"
+        local inspects = speaker == "putress"
+        return {
+            cast = {Speaker("anya", -430, -60, 1, {300, 520}),
+                waiting and Speaker("putress", 150, 175, 0.95, {-235, -580}) or Speaker("putress", -330, -120, 0.95, {380, 520})},
+            pages = {
+                {moves = first, duration = 0.66, cue = "steps", frame = {0, 150, 1350}},
+                {moves = {Move(speaker, marks[speaker][1], marks[speaker][2], marks[other][1], marks[other][2],
+                    {gesture = inspects and "spell" or nil})}, duration = 0.48, cue = inspects and "inspect" or nil},
+                {moves = {Move("anya", -30, 170, 400, 420), Move("putress", 120, 175, 400, 420)},
+                    duration = 0.66, cue = "steps", frame = {90, 200, 1300}},
+            },
+        }
+    end
+    -- The ending: both approach the fallen figure; loading the cart and the departure
+    -- toward the gate are separate pages reached only by a manual click.
+    local function Departure(cartX, cartY)
+        return {Move("cart", cartX, cartY, 660, 670, {animated = false}),
+            Move("figure", cartX + 15, cartY + 10, 660, 670, {height = 75, animated = false}),
+            Move("anya", cartX - 150, cartY + 35, 660, 670), Move("putress", cartX + 150, cartY + 35, 660, 670)}
+    end
+    local endingDirection = {
+        cast = {Speaker("anya", -180, 80, 1, 0.8), Speaker("putress", 190, 130, 0.95, 2.4),
+            {actor = "figure", x = 40, y = 280}, {actor = "cart", x = -230, y = 350, scale = 0.75, hidden = true}},
+        pages = {
+            {moves = {Move("anya", -70, 170, 40, 280)}, duration = 0.54, cue = "steps", frame = {20, 180, 1250}},
+            {moves = {Move("putress", 120, 225, 40, 280)}, duration = 0.54, cue = "steps", frame = {20, 180, 1120}},
+            -- Anya speaks here; she steps closer while Putress keeps watching the figure.
+            {moves = {Move("anya", -20, 215, 40, 280)}, duration = 0.48, cue = "steps"},
+            {moves = Departure(20, 290), duration = 0.66, cue = "steps", show = {"cart"}},
+            {moves = Departure(400, 505), duration = 0.66, cue = "steps", show = {"cart"}, frame = {320, 420, 1450}},
+        },
+    }
     -- Stock doodad families for the stage dressing, resolved through the player's graphics
     -- mode. No imported model overrides.
     local grave = [[Doodads\Cityscape\Props\CityGrave\CityGrave]]
@@ -392,6 +466,7 @@ do
                         Page("수색 기록", "두 사람은 그를 하수구 아래 로데론 지하 묘실로 옮겼다.\n이름을 묻는 일은 그가 눈을 뜬 뒤로 미뤘다."),
                     },
                     findingPages = {[4] = Page("퓨트리스", "사슬을 풀어 둔 덕에 수레가 지나갈 길은 트였네. 자, 반대쪽을 잡게.")},
+                    props = {Scenery("ending-gate", models.gate, 660, 670, 0.75, {angle = math.pi / 2, tint = {125, 135, 150}})},
                     summary = "안야와 퓨트리스는 하수구에서 쓰러진 언데드를 로데론 지하 묘실로 옮겼다.\n그가 깨어나면 이름을 묻기로 했다.",
                 },
                 arrival = {
@@ -416,6 +491,22 @@ do
             Page("안야", "내가 길을 열게. 넌 흔적을 살피면서 따라와."),
             Page("퓨트리스", "리치왕의 목소리를 떨쳐 냈다면 꽤 흥미롭겠군. 연구소에서 살펴볼 만하겠어."),
             Page("안야", "연구 얘긴 만나고 나서 해. 무슨 일이 있었는지부터 들어 보자."),
+        },
+        -- Stage landmarks the briefing points at: a grave and the footprints leading off.
+        props = {Scenery("briefing-grave", models.grave, -285, 315, 0.6),
+            Scenery("briefing-footprint-1", models.footprint, 300, 294, 0.4, {tint = trailTint}),
+            Scenery("briefing-footprint-2", models.footprint, 355, 318, 0.4, {tint = trailTint}),
+            Scenery("briefing-footprint-3", models.footprint, 410, 342, 0.4, {tint = trailTint})},
+        -- Putress turns to Anya, Anya studies the trail, Putress reads it, both set off.
+        direction = {
+            cast = {Speaker("anya", -160, 95, 1, {70, 285}), Speaker("putress", 125, 165, 0.95, {100, 190})},
+            pages = {
+                {moves = {Move("putress", 125, 165, -160, 95)}, duration = 0.36, frame = {20, 160, 1280}},
+                {moves = {Move("anya", -70, 165, 340, 330)}, duration = 0.54, cue = "steps"},
+                {moves = {Move("putress", 125, 165, 355, 325, {gesture = "spell"})}, duration = 0.48, cue = "inspect"},
+                {moves = {Move("anya", 80, 220, 500, 380), Move("putress", 125, 165, 80, 220)},
+                    duration = 0.66, cue = "steps", frame = {110, 210, 1320}},
+            },
         },
         summary = "어둠의 여왕의 명으로 안야와 퓨트리스가 스트라솔름 폐허로 수색에 나섰다. 안야는 앞서 길을 열고, 퓨트리스는 흔적을 살피기로 했다.\n안야는 찾아낸 언데드에게 먼저 말을 걸어 볼 생각이었다.\n목격된 언데드는 무리와 떨어져 서쪽으로 움직이고 있었다.",
     }
@@ -455,6 +546,10 @@ do
         assert(index == SurvivorConfig.stages or stage.story.interlude and stage.story.nextGoal,
             "Stages before the last close with an interlude and the next goal")
         assert((index == SurvivorConfig.stages) == (stage.story.ending ~= nil), "Only the last stage closes with the ending")
+        -- Each scene's direction: shared shapes, fitted to the stage's own detail and arrival.
+        if stage.story.interlude then stage.story.interlude.direction = InterludeDirection(stage.story.interlude.detail) end
+        if stage.story.arrival then stage.story.arrival.direction = ArrivalDirection(stage.story.arrival) end
+        if stage.story.ending then stage.story.ending.direction = endingDirection end
         local dressing = assert(stage.dressing, "Missing dressing for " .. label)
         assert(dressing.tint and #dressing.pool > 1 and #dressing.walls > 0 and type(dressing.ground) == "function"
             and dressing.path and dressing.verge and dressing.landmark and dressing.landmark.model

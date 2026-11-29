@@ -2,10 +2,7 @@
 import {augments, combat, config, equipment, metrics, suite, lifecycle} from './harness.mjs';
 import {gearMocks, mocks} from './mocks.mjs';
 suite('all five boss transitions wait for cleanup and explicit story continuation', mocks + String.raw`
-function ALICE_CallPeriodic(fn) periodic=fn;return fn end
-function ALICE_DisableCallback() periodic=nil end
-function ALICE_Halt() halted=true end
-function ALICE_Resume() halted=false end
+TrackPeriodic()
 OnInit={final=function() end}
 SurvivorEquipment={PrepareRest=function() restCalls=restCalls+1 end}
 SurvivorEquipmentRewards={RollBossReward=function() return {"reward"} end}
@@ -476,10 +473,7 @@ SurvivorExpedition.Reset()
 `);
 
 suite('overlapping pause reasons never advance run time', mocks + String.raw`
-function ALICE_CallPeriodic(fn) periodic=fn;return fn end
-function ALICE_DisableCallback() periodic=nil end
-function ALICE_Halt() halted=true end
-function ALICE_Resume() halted=false end
+TrackPeriodic()
 `, [metrics, 'src/20_system/RunSession.lua'], String.raw`
 local steps=0
 assert(RunSession.Start(function() steps=steps+1 end,{pause=function() end,resume=function() end,finish=function() end}))
@@ -495,10 +489,8 @@ RunSession.Finish("test");assert(RunSession.GetState()=="FINISHED" and not halte
 `);
 
 suite('a callback left behind by failed teardown cannot advance a subsequent run', mocks + String.raw`
-function ALICE_CallPeriodic(fn) periodic=fn;return fn end
+TrackPeriodic()
 function ALICE_DisableCallback()error('injected disable failure')end
-function ALICE_Halt()halted=true end
-function ALICE_Resume()halted=false end
 `, [metrics,'src/20_system/RunSession.lua'], String.raw`
 local steps=0;local lifecycle={pause=function()end,resume=function()end,finish=function()end}
 assert(RunSession.Start(function()steps=steps+1 end,lifecycle))
@@ -513,9 +505,7 @@ RunSession.Finish('test')
 
 suite('finish attempts every subsystem cleanup and reports original and cleanup failures', mocks + String.raw`
 OnInit={final=function()end}
-function ALICE_CallPeriodic(fn) periodic=fn;return fn end
-function ALICE_DisableCallback() periodic=nil end
-function ALICE_Halt() halted=true end
+TrackPeriodic()
 function ALICE_Resume() halted=false;resumes=resumes+1 end
 function GetLocalPlayer()return 0 end
 function ResetToGameCamera()Mark('camera')end
@@ -531,7 +521,7 @@ SurvivorEquipment={Cleanup=function()Mark('equipment')end}
 SurvivorCombat={DamageReport=function()Mark('report');return ''end,Cleanup=function()Mark('combat')end}
 SurvivorStage={Cleanup=function()Mark('stage')end}
 SurvivorExpedition={EndStage=function()Mark('expedition')end,Reset=function()Mark('expeditionReset')end}
-messages={};print=function(message)messages[#messages+1]=tostring(message)end
+CaptureMessages()
 `, [config,metrics,'src/20_system/RunSession.lua',lifecycle], String.raw`
 local finish=Internal('lifecycle','Finish')
 SetInternal('lifecycle','RefreshDamageBoard',function()Mark('board')end)
@@ -634,10 +624,7 @@ function GetRectCenterX(rect)return (rect.minX+rect.maxX)/2 end
 function GetRectCenterY(rect)return (rect.minY+rect.maxY)/2 end
 function IsTerrainPathable()return false end
 function BlzSetHeroProperName()end
-function ALICE_CallPeriodic(fn) periodic=fn;return fn end
-function ALICE_DisableCallback() periodic=nil end
-function ALICE_Halt()end
-function ALICE_Resume()end
+TrackPeriodic(false)
 function TriggerRegisterPlayerUnitEvent()end
 function SuspendHeroXP()end
 function GetHeroLevel()return 1 end
@@ -659,7 +646,7 @@ SurvivorEquipment={Cleanup=noop,Init=noop,Reconcile=noop,Step=noop}
 SurvivorStage={Init=noop,Apply=noop,Cleanup=noop,LineClear=function()return true end}
 SurvivorExpedition={Reset=noop,EndStage=noop,BeginStage=noop,SetPaused=noop,Step=noop,OnKill=noop,
     RiskActive=function()return false end}
-messages={};print=function(message)messages[#messages+1]=tostring(message)end
+CaptureMessages()
 `, [config,metrics,augments,combat,'src/20_system/RunSession.lua',lifecycle], String.raw`
 SetInternal('lifecycle','initialized',true)
 SetupChoice().phase='MENU'
@@ -758,13 +745,10 @@ SurvivorCombat.Cleanup()
 `);
 
 suite('deferred run teardown waits for the session callback or paused watchdog and a stalled gameplay clock fails the run', mocks + String.raw`
-function ALICE_CallPeriodic(fn) periodic=fn;return fn end
-function ALICE_DisableCallback() periodic=nil end
-function ALICE_Halt() halted=true end
-function ALICE_Resume() halted=false end
+TrackPeriodic()
 function ALICE_IsHalted() return halted==true end
 function ALICE_SetErrorObserver(fn) errorObserver=fn end
-messages={};print=function(message)messages[#messages+1]=tostring(message)end
+CaptureMessages()
 `, [metrics,'src/20_system/RunSession.lua'], String.raw`
 local finished,steps
 local function Begin(step)
@@ -829,11 +813,8 @@ RunSession.Finish('test')
 `);
 
 suite('kills and weapon damage in the tick of a pending teardown still count, without new procs', mocks + String.raw`
-function ALICE_CallPeriodic(fn) periodic=fn;return fn end
-function ALICE_DisableCallback() periodic=nil end
-function ALICE_Halt() end
-function ALICE_Resume() end
-messages={};print=function(message)messages[#messages+1]=tostring(message)end
+TrackPeriodic(false)
+CaptureMessages()
 `, [config, metrics, augments, combat, 'src/20_system/RunSession.lua'], String.raw`
 local finished,killed=nil,0
 local _,_,units=NewCombat('plaguedart')
@@ -901,11 +882,8 @@ ALICE_SetErrorObserver(nil)
 `);
 
 suite('a kill-reward failure inside a weapon hit defers teardown until the hit returns', mocks + String.raw`
-function ALICE_CallPeriodic(fn) periodic=fn;return fn end
-function ALICE_DisableCallback() periodic=nil end
-function ALICE_Halt() end
-function ALICE_Resume() end
-messages={};print=function(message)messages[#messages+1]=tostring(message)end
+TrackPeriodic(false)
+CaptureMessages()
 `, [config, metrics, augments, combat, 'src/20_system/RunSession.lua'], String.raw`
 local finished
 local _,_,units=NewCombat('plaguedart')
@@ -1024,10 +1002,7 @@ SurvivorNativeLoadout.Cleanup()
 
 for (const missingFrame of ['nil', '0', '{handle=0}']) {
     suite('native inventory observer retries lazy frames and protects sync generations: ' + missingFrame, mocks + String.raw`
-function ALICE_CallPeriodic(fn) periodic=fn;return fn end
-function ALICE_DisableCallback() periodic=nil end
-function ALICE_Halt() halted=true end
-function ALICE_Resume() halted=false end
+TrackPeriodic()
 function GetLocalPlayer() return 0 end
 function GetTriggerPlayer() return 0 end
 available,openPanel,acceptSync,queries=false,false,true,0
@@ -1103,10 +1078,8 @@ function BlzFrameSetVisible()error('Native panel visibility belongs to the engin
 function BlzSendSyncData(prefix,data)sent[#sent+1]=data;return true end
 function BlzGetTriggerSyncData()return syncData end
 function BlzTriggerRegisterPlayerSyncEvent()end
-function ALICE_CallPeriodic(fn)periodic=fn;return fn end
+TrackPeriodic()
 function ALICE_DisableCallback()end
-function ALICE_Halt()halted=true end
-function ALICE_Resume()halted=false end
 SurvivorCombat={MaintainInventoryPause=function()end,IsClearing=function()return false end}
 SurvivorEquipment={Reconcile=function()return false,1 end,CollectRest=function()return false,1 end,UIRevision=function()return 1 end}
 SurvivorNativeLoadout={Refresh=function()end}
@@ -1160,10 +1133,7 @@ for (const clockFixture of [
     suite('optional metrics tolerate ' + clockFixture[0] + ' CPU clocks without affecting gameplay', mocks + String.raw`
 os.clock=CLOCK_FIXTURE
 function ALICE_SetResumeObserver(before,after)observerBefore,observerAfter=before,after end
-function ALICE_CallPeriodic(fn)periodic=fn;return fn end
-function ALICE_DisableCallback()periodic=nil end
-function ALICE_Halt()halted=true end
-function ALICE_Resume()halted=false end
+TrackPeriodic()
 `.replace('CLOCK_FIXTURE', clockFixture[1]), [metrics,'src/20_system/RunSession.lua'], String.raw`
 SurvivorMetrics.Enable(true)
 assert(type(observerBefore)=='function' and type(observerAfter)=='function')
@@ -1465,7 +1435,7 @@ end
 `);
 
 suite('equipment notices are presentation: a failing notifier inside the pickup scan never ends the run', gearMocks + String.raw`
-messages={};print=function(message)messages[#messages+1]=tostring(message)end
+CaptureMessages()
 `, [config, metrics, augments, equipment], String.raw`
 local hero=NewGear();state='RUNNING';now=0
 SurvivorUI.Notify=function()error('injected notice failure')end
@@ -1480,11 +1450,8 @@ SurvivorEquipment.Cleanup()
 `);
 
 suite('a paused rest pickup failure waits until the native item loop returns before the run is torn down', gearMocks + String.raw`
-function ALICE_CallPeriodic(fn) periodic=fn;return fn end
-function ALICE_DisableCallback() periodic=nil end
-function ALICE_Halt() end
-function ALICE_Resume() end
-messages={};print=function(message)messages[#messages+1]=tostring(message)end
+TrackPeriodic(false)
+CaptureMessages()
 `, [config, metrics, 'src/20_system/RunSession.lua', augments, equipment], String.raw`
 local hero=NewGear()
 local finished

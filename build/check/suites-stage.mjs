@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {collectSources, terrainInfo, mapInfo, baseMapPath} from '../build.mjs';
 import {openMap} from '../mpq.mjs';
-import {config, metrics, suite, uiModules} from './harness.mjs';
+import {config, metrics, story, suite, uiModules} from './harness.mjs';
 import {mocks, stageMocks} from './mocks.mjs';
 suite('dialogue ambience owners share cached ducking, survive stage replacement and retry failed native gain writes', stageMocks,
     [config,metrics,'src/30_gameplay/SurvivorStage.lua'], String.raw`
@@ -34,7 +34,7 @@ SurvivorStage.Cleanup()
 `);
 
 suite('actual intro, story and stage modules keep ambience ducked until both dialogue owners release it', stageMocks,
-    [config,metrics,'src/30_gameplay/SurvivorStage.lua','src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
+    [config,metrics,'src/30_gameplay/SurvivorStage.lua',story,uiModules], String.raw`
 SurvivorStage.Init({minX=-5000,minY=-5000,maxX=5000,maxY=5000});SurvivorStage.Apply(1)
 SurvivorUI.Init(UIActions())
 local loop=soundHandles[1];state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',0,0,0);local completed=0
@@ -53,7 +53,7 @@ SurvivorStage.Cleanup()
 `);
 
 suite('actual story scenery survives completion, skip and replay until stage transition or run cleanup', stageMocks,
-    [config,metrics,'src/30_gameplay/SurvivorStage.lua','src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
+    [config,metrics,'src/30_gameplay/SurvivorStage.lua',story,uiModules], String.raw`
 SurvivorStage.Init({minX=-5000,minY=-5000,maxX=5000,maxY=5000})
 SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',0,0,0);local completed=0
