@@ -5,11 +5,14 @@
 SurvivorCombatStatus = {}
 do
     local run = nil
-    local Enemy, Hit, ImpactPoint, ProcVisual, Residue, UnitTimeStopped, SetUnitPause
+    local Enemy, Hit, ImpactPoint, ProcVisual, UnitTimeStopped, SetUnitPause
+    local ReactionScale, ReactionKill, PoisonCapBonus
     function SurvivorCombatStatus.Bind(combat)
         Enemy, Hit, ImpactPoint = combat.Enemy, combat.Hit, combat.ImpactPoint
-        ProcVisual, Residue, UnitTimeStopped = combat.ProcVisual, combat.Residue, combat.UnitTimeStopped
+        ProcVisual, UnitTimeStopped = combat.ProcVisual, combat.UnitTimeStopped
         SetUnitPause = combat.SetUnitPause
+        -- The set hooks that change status rules (SurvivorCombatSets loads after this module).
+        ReactionScale, ReactionKill, PoisonCapBonus = combat.ReactionScale, combat.ReactionKill, combat.PoisonCapBonus
     end
     -- run.status, created by SurvivorCombat's NewRun: units whose status needs a tick update,
     -- set-frost stack holders and poisoned units.
@@ -26,6 +29,13 @@ do
     -- The frost set's four-hit counter on a slowed enemy.
     function SurvivorCombatStatus.TrackFrostStacks(u, tracked)
         run.status.frost[u] = tracked or nil
+    end
+    -- The frost set was unequipped: every tracked enemy's stacks reset.
+    function SurvivorCombatStatus.ClearFrostStacks()
+        for u in pairs(run.status.frost) do
+            if run.units[u] then run.units[u].frostHits = 0 end
+            run.status.frost[u] = nil
+        end
     end
     local function EnemyColor(u, record, stopped, restore)
         local color = record.baseColor or {255, 255, 255, 255}
@@ -133,10 +143,9 @@ do
             local x, y, z = ImpactPoint(target)
             ProcVisual(x, y, z, SurvivorConfig.reactionModel, SurvivorConfig.reactionScale, weapon)
             Hit(target, consumed * config.reactionDamage * status.reaction * run.stats.poisonDamage / config.poisonDamage
-                * (run.stats.sets.apprentice and SurvivorConfig.setEffects.apprentice.reaction or 1), weapon, "secondary")
+                * ReactionScale(), weapon, "secondary")
             if not Enemy(target) then
-                -- Apprentice set: a reaction kill leaves a short poison residue.
-                if run.stats.sets.apprentice and RunSession.IsRunning() then Residue(weapon, x, y) end
+                if RunSession.IsRunning() then ReactionKill(weapon, x, y) end
                 return
             end
         end
@@ -144,7 +153,7 @@ do
         if poison > 0 then
             if now >= (record.poisonUntil or 0) then record.poison, record.poisonNext, record.poisonBy = 0, now + config.poisonTick, nil end
             PoisonShares(record)
-            local total = math.min(config.poisonMax + (run.stats.sets.apothecary and SurvivorConfig.setEffects.apothecary.poisonMax or 0), record.poison + poison)
+            local total = math.min(config.poisonMax + PoisonCapBonus(), record.poison + poison)
             -- Stacks above the cap are dropped; existing stacks keep their weapon.
             record.poisonBy[weapon] = (record.poisonBy[weapon] or 0) + total - record.poison
             -- poisonWeapon names only the last applier (the apothecary spread's credit).
@@ -189,14 +198,8 @@ do
                 end
             end
         end
-        -- Passive frost stacks need no per-tick update after their slow expires.
-        -- Keep the stacks, and reset all of them when the set is unequipped.
-        if not run.stats.sets.frost then
-            for u in pairs(run.status.frost) do
-                if run.units[u] then run.units[u].frostHits = 0 end
-                run.status.frost[u] = nil
-            end
-        end
+        -- Passive frost stacks need no per-tick update after their slow expires; the frost
+        -- set resets them when it is unequipped (ClearFrostStacks).
         for u in pairs(run.status.units) do
             checked = checked + 1
             local record = run.units[u]

@@ -6,7 +6,7 @@
 SurvivorEquipment = {}
 do
     local Catalog = SurvivorEquipmentCatalog
-    local catalog, sets = Catalog.Catalog(), SurvivorEquipmentData.sets
+    local catalog, sets, texts = Catalog.Catalog(), SurvivorEquipmentData.sets, SurvivorEquipmentData.texts
     -- Everything one run owns lives in this table: Init fills a fresh NewRun() and
     -- Cleanup swaps in another before any native removal, so a new field needs no
     -- second reset list.
@@ -26,13 +26,69 @@ do
     local run = NewRun()
     -- Map-lifetime: the UI revision only grows, so a cached render never matches a new run.
     local uiRevision = 0
-    local pickupNames = {"전체", "희귀 이상", "영웅만", "끔"}
+    -- Auto-pickup modes in cycle order: the lowest rarity rank picked up (nil: none).
+    local pickupModes = {{name = "전체", rank = 1}, {name = "희귀 이상", rank = 2}, {name = "영웅만", rank = 3}, {name = "끔"}}
     local rarityRank = {common = 1, rare = 2, epic = 3}
+    -- Copies of one catalog item worth carrying: two rings fill both ring slots.
+    local copyLimits = {Ring = 2}
+    local function CopyLimit(entry) return copyLimits[entry.slot] or 1 end
     local function TouchUI() uiRevision = uiRevision + 1 end
 
-    function SurvivorEquipment.PickupMode() return pickupNames[run.pickupMode] end
+    function SurvivorEquipment.PickupMode() return pickupModes[run.pickupMode].name end
     function SurvivorEquipment.CyclePickup()
-        if run.hero then run.pickupMode = run.pickupMode % #pickupNames + 1; TouchUI() end
+        if run.hero then run.pickupMode = run.pickupMode % #pickupModes + 1; TouchUI() end
+    end
+    -- An owned item's record (run.owned[item]) and its transitions. Fields:
+    --   expires       when an item lying on the floor is removed
+    --   carried       the hero held it at the last observation
+    --   pendingReward a chosen reward not yet received: protected from expiry and the ground limit
+    --   reward        a chosen reward: bypasses the auto-pickup filters
+    --   restPickup    collected by the next rest (PrepareRest/CollectRest)
+    --   noAuto        the player dropped it: never auto-picked again
+    --   retry         earliest time of the next pickup attempt
+    -- Only the functions below change these fields, so every transition stays in one place.
+    local function NewRecord(pendingReward)
+        return {expires = RunSession.GetElapsed() + SurvivorConfig.equipmentGroundLifetime, carried = false,
+            pendingReward = pendingReward, reward = pendingReward, restPickup = pendingReward}
+    end
+    -- The hero holds it now (bag, slot or inventory): a pending reward is received.
+    local function Received(item, record)
+        if record.pendingReward then run.tooltipDirty[item] = true; TouchUI() end
+        record.carried, record.restPickup, record.pendingReward = true, false, false
+    end
+    -- The player dropped it: an ordinary floor item that is never auto-picked.
+    local function Dropped(record)
+        record.noAuto, record.restPickup, record.reward, record.pendingReward = true, false, false, false
+    end
+    -- A carried item was found back on the floor: it expires like a fresh drop and waits
+    -- before any pickup, so an intentional drop stays put.
+    local function LeftHero(record, elapsed)
+        Dropped(record)
+        record.carried = false
+        record.expires = elapsed + SurvivorConfig.equipmentGroundLifetime
+        record.retry = elapsed + 3
+    end
+    -- Moved under the hero for the next stage: a fresh floor lifetime and the same wait.
+    local function Relocated(record, elapsed)
+        record.expires = elapsed + SurvivorConfig.equipmentGroundLifetime
+        record.carried, record.restPickup, record.retry = false, false, elapsed + 3
+    end
+    -- The pickup fields before a native insertion, restored if the engine rejects it.
+    local function PickupSnapshot(record)
+        return {carried = record.carried, restPickup = record.restPickup, pendingReward = record.pendingReward,
+            noAuto = record.noAuto, reward = record.reward}
+    end
+    local function RestorePickup(record, snapshot)
+        record.carried, record.restPickup, record.pendingReward = snapshot.carried, snapshot.restPickup, snapshot.pendingReward
+        record.noAuto, record.reward = snapshot.noAuto, snapshot.reward
+    end
+    -- Drop every record of an item that left the run (removed, consumed or gone).
+    local function Forget(item)
+        run.owned[item], run.locked[item], run.tooltipDirty[item], run.tooltipCache[item] = nil, nil, nil, nil
+    end
+    -- An existing item that lies on the floor: neither bagged nor equipped.
+    local function OnGround(item)
+        return SurvivorUtil.ItemExists(item) and not UnitHasItemBagged(run.hero, item) and not UnitHasItemEquipped(run.hero, item)
     end
 
     -- The catalog questions answered by SurvivorEquipmentCatalog, under this module's names.
@@ -143,9 +199,9 @@ do
         local text = run.descriptionCache[entry.id]
         if not text then text = SurvivorEquipment.Describe(entry.id, equipped); run.descriptionCache[entry.id] = text end
         if run.owned[item] and run.owned[item].pendingReward then
-            text = "|cffffcc00미수령 보상 · 이번 도전 중 자동 소멸 없음|r|n" .. text
+            text = texts.pendingBanner .. text
         end
-        if run.locked[item] then text = "|cffffcc00[보관 잠금] 일괄 정리 제외|r|n" .. text end
+        if run.locked[item] then text = texts.lockedBanner .. text end
         if run.tooltipCache[item] == text then return end
         local name = SurvivorEquipment.Name(entry.id)
         BlzSetItemName(item, name)
@@ -190,22 +246,15 @@ do
         local count = 0
         if not run.hero then return count end
         for item, record in pairs(run.owned) do
-            if record.pendingReward and SurvivorUtil.ItemExists(item)
-                and not UnitHasItemBagged(run.hero, item) and not UnitHasItemEquipped(run.hero, item) then count = count + 1 end
+            if record.pendingReward and OnGround(item) then count = count + 1 end
         end
         return count
     end
-    local function Received(item, record)
-        if record.pendingReward then run.tooltipDirty[item] = true; TouchUI() end
-        record.carried, record.restPickup, record.pendingReward = true, false, false
-    end
     local function TryPickup(item, record, inventory)
-        local carried, restPickup, pending, noAuto, reward = record.carried, record.restPickup,
-            record.pendingReward, record.noAuto, record.reward
+        local snapshot = PickupSnapshot(record)
         if not UnitAddItem(run.hero, item) then
             -- Pickup events may fire before a rejected native insertion finishes.
-            record.carried, record.restPickup, record.pendingReward, record.noAuto, record.reward =
-                carried, restPickup, pending, noAuto, reward
+            RestorePickup(record, snapshot)
             run.tooltipDirty[item] = true
             return false
         end
@@ -236,10 +285,9 @@ do
         if record.noAuto then return false end
         -- A reward explicitly chosen by the player bypasses all auto-loot filters.
         if record.reward then return true end
-        local entry = Entry(item)
-        if not entry or run.pickupMode == 4 or rarityRank[entry.rarity] < run.pickupMode then return false end
-        local copies = inventory.copies[entry.id] or 0
-        return copies < (entry.slot == "Ring" and 2 or 1)
+        local entry, rank = Entry(item), pickupModes[run.pickupMode].rank
+        if not entry or not rank or rarityRank[entry.rarity] < rank then return false end
+        return (inventory.copies[entry.id] or 0) < CopyLimit(entry)
     end
     -- Read-only bag rows. Local renderers use this: ObserveBag changes shared
     -- revision/tooltip state, so it must run identically on every client.
@@ -299,7 +347,7 @@ do
                 local id, remove = GetItemTypeId(item), kind == "common" and entry.rarity == "common"
                 if kind == "duplicate" then
                     kept[id] = (kept[id] or 0) + 1
-                    remove = kept[id] > (entry.slot == "Ring" and 2 or 1)
+                    remove = kept[id] > CopyLimit(entry)
                 end
                 if kind == "family" then remove = SurvivorEquipment.Family(entry.id) ~= keepFamily end
                 if remove then result.items[#result.items + 1] = item end
@@ -315,7 +363,8 @@ do
         -- Never delete newly arrived items or items equipped/locked since the preview.
         for _, item in ipairs(preview.items) do
             if allowed[item] and SurvivorUtil.ItemExists(item) then
-                allowed[item], run.owned[item], run.locked[item], run.tooltipDirty[item], run.tooltipCache[item] = nil, nil, nil, nil, nil
+                allowed[item] = nil
+                Forget(item)
                 RemoveItem(item)
                 -- Removing a carried item can raise a drop event that re-records the dead handle.
                 run.owned[item], run.tooltipDirty[item] = nil, nil
@@ -407,8 +456,7 @@ do
                     run.owned[item] = run.owned[item] or {expires = RunSession.GetElapsed() + SurvivorConfig.equipmentGroundLifetime}
                     local kind = GetTriggerEventId()
                     if kind == EVENT_PLAYER_UNIT_DROP_ITEM then
-                        run.owned[item].noAuto, run.owned[item].restPickup, run.owned[item].reward = true, false, false
-                        run.owned[item].pendingReward = false
+                        Dropped(run.owned[item])
                     elseif kind == EVENT_PLAYER_UNIT_PICKUP_ITEM then
                         run.owned[item].noAuto = false
                         Received(item, run.owned[item])
@@ -424,21 +472,19 @@ do
         if run.hero == nil then return nil end
         local ground, oldest, oldestTime = 0, nil, math.huge
         for item, record in pairs(run.owned) do
-            if SurvivorUtil.ItemExists(item) and not record.pendingReward
-                and not UnitHasItemBagged(run.hero, item) and not UnitHasItemEquipped(run.hero, item) then
+            if not record.pendingReward and OnGround(item) then
                 ground = ground + 1
                 if record.expires < oldestTime then oldest, oldestTime = item, record.expires end
             end
         end
         if not pendingReward and ground >= SurvivorConfig.equipmentGroundLimit and oldest then
-            run.owned[oldest], run.locked[oldest], run.tooltipDirty[oldest], run.tooltipCache[oldest] = nil, nil, nil, nil; RemoveItem(oldest)
+            Forget(oldest); RemoveItem(oldest)
         end
         local entry = catalog[catalogIndex or SurvivorEquipmentRewards.RollDrop(false)]
         assert(entry ~= nil, "Unknown equipment catalog index")
         local item = CreateItem(FourCC(entry.id), x, y)
         assert(item ~= nil and GetItemTypeId(item) == FourCC(entry.id), "Missing equipment objects: import assets/war3map.w3t")
-        run.owned[item] = {expires = RunSession.GetElapsed() + SurvivorConfig.equipmentGroundLifetime, carried = false,
-            pendingReward = pendingReward == true, reward = pendingReward == true, restPickup = pendingReward == true}
+        run.owned[item] = NewRecord(pendingReward == true)
         -- An ordinary floor drop changes no slot, bag or pending reward; the next
         -- Step/observer tick reconciles. Only protected rewards need it now.
         if pendingReward then
@@ -455,9 +501,8 @@ do
         local item = SurvivorEquipment.DropAt(GetUnitX(run.hero), GetUnitY(run.hero), index, true)
         SurvivorEquipment.CollectRest()
         run.notify(
-            (source or "보스 보상") .. ": " .. SurvivorEquipment.Name(id)
-                .. (run.owned[item].pendingReward and "\n발밑에 보관 · 수령 전 자동 소멸 없음"
-                    or " · 가방에 수령했습니다."))
+            (source or texts.rewardSource) .. ": " .. SurvivorEquipment.Name(id)
+                .. (run.owned[item].pendingReward and texts.rewardHeld or texts.rewardBagged))
         return true
     end
     function SurvivorEquipment.OnKill(dead, elite)
@@ -476,23 +521,18 @@ do
         for item, record in pairs(run.owned) do
             if not SurvivorUtil.ItemExists(item) then
                 if record.pendingReward then TouchUI() end
-                run.owned[item], run.locked[item], run.tooltipDirty[item], run.tooltipCache[item] = nil, nil, nil, nil
+                Forget(item)
             elseif inventory.bagged[item] or inventory.equipped[item] then Received(item, record)
             elseif not record.pendingReward then
-                if record.carried then
-                    record.carried = false
-                    record.noAuto, record.restPickup, record.reward = true, false, false
-                    record.expires = elapsed + SurvivorConfig.equipmentGroundLifetime
-                    record.retry = elapsed + 3 -- Allow intentionally dropped items to remain on the floor.
-                end
+                if record.carried then LeftHero(record, elapsed) end
                 if elapsed >= record.expires then
-                    run.owned[item], run.locked[item], run.tooltipDirty[item], run.tooltipCache[item] = nil, nil, nil, nil; RemoveItem(item)
+                    Forget(item); RemoveItem(item)
                 elseif elapsed >= (record.retry or 0) then
                     local dx, dy = GetItemX(item) - x, GetItemY(item) - y
                     if dx * dx + dy * dy <= radius * radius and CanAutoPick(item, record, inventory) then
                         record.retry = elapsed + 0.5
                         if inventory.count < inventory.capacity and TryPickup(item, record, inventory) then
-                            run.notify("장비 획득: " .. SurvivorEquipment.Name(Entry(item).id) .. "\n확장 인벤토리에서 장착하세요.")
+                            run.notify(string.format(texts.pickup, SurvivorEquipment.Name(Entry(item).id)))
                         end
                     end
                 end
@@ -508,9 +548,9 @@ do
         for item, record in pairs(run.owned) do
             if not SurvivorUtil.ItemExists(item) then
                 if record.pendingReward then TouchUI() end
-                run.owned[item], run.locked[item], run.tooltipDirty[item], run.tooltipCache[item] = nil, nil, nil, nil
-            elseif not record.pendingReward and not UnitHasItemBagged(run.hero, item) and not UnitHasItemEquipped(run.hero, item) then
-                run.owned[item], run.locked[item], run.tooltipDirty[item], run.tooltipCache[item] = nil, nil, nil, nil
+                Forget(item)
+            elseif not record.pendingReward and OnGround(item) then
+                Forget(item)
                 RemoveItem(item)
             end
         end
@@ -518,7 +558,7 @@ do
     function SurvivorEquipment.PrepareRest()
         if not run.hero then return end
         for item, record in pairs(run.owned) do
-            if SurvivorUtil.ItemExists(item) and not UnitHasItemBagged(run.hero, item) and not UnitHasItemEquipped(run.hero, item) then
+            if OnGround(item) then
                 record.restPickup = not record.noAuto
                 SetItemPosition(item, GetUnitX(run.hero), GetUnitY(run.hero))
             end
@@ -532,7 +572,7 @@ do
         for item, record in pairs(run.owned) do
             if not SurvivorUtil.ItemExists(item) then
                 if record.pendingReward then TouchUI() end
-                run.owned[item], run.locked[item], run.tooltipDirty[item], run.tooltipCache[item] = nil, nil, nil, nil
+                Forget(item)
             elseif inventory.bagged[item] or inventory.equipped[item] then
                 Received(item, record)
             elseif record.restPickup and inventory.count < inventory.capacity and CanAutoPick(item, record, inventory) then
@@ -543,10 +583,9 @@ do
     end
     function SurvivorEquipment.CarryGroundToStage()
         for item, record in pairs(run.owned) do
-            if SurvivorUtil.ItemExists(item) and not UnitHasItemBagged(run.hero, item) and not UnitHasItemEquipped(run.hero, item) then
+            if OnGround(item) then
                 SetItemPosition(item, GetUnitX(run.hero), GetUnitY(run.hero))
-                record.expires = RunSession.GetElapsed() + SurvivorConfig.equipmentGroundLifetime
-                record.carried, record.restPickup, record.retry = false, false, RunSession.GetElapsed() + 3
+                Relocated(record, RunSession.GetElapsed())
             end
         end
     end

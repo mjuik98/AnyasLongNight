@@ -53,6 +53,16 @@ do
         if not ok then print("[AnyasLongNight presentation] " .. label .. ": " .. tostring(message)) end
         return ok
     end
+    -- A combat actor's ALICE step. step(actor, dt) runs only while the run is live and the
+    -- actor is not yet cleaned, and returns the actor's next interval; otherwise the actor
+    -- idles for one minimum interval. Every combat module builds its actors on this guard.
+    function SurvivorUtil.ActorStep(step)
+        return function(actor)
+            local dt = ALICE_Config.MIN_INTERVAL
+            if not RunSession.IsRunning() or actor.cleaned then return dt end
+            return step(actor, dt)
+        end
+    end
     -- Owner-only frame event. Bootstrap loads before the run owner, so the caller
     -- passes the failure handler (gameplay modules pass RunSession.Fail).
     function SurvivorUtil.BindFrameEvent(triggers, frame, event, callback, onError)

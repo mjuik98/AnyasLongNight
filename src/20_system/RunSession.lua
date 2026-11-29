@@ -35,6 +35,20 @@ do
         if not ok then errors[#errors + 1] = label .. ": " .. tostring(result) end
         return ok, result
     end
+    -- Applies action to every item of list in order. A failing item is recorded once in
+    -- errors and skipped, never replayed; the remaining items are still attempted.
+    function RunSession.AttemptEach(errors, label, list, action)
+        local index = 1
+        while index <= #list do
+            RunSession.Attempt(errors, label, function()
+                while index <= #list do
+                    local item = list[index]
+                    index = index + 1
+                    action(item)
+                end
+            end)
+        end
+    end
     -- Attempts both timer natives; failures are recorded as "<label> pause/destroy: message".
     function RunSession.CancelTimer(errors, label, timer)
         if not timer then return end

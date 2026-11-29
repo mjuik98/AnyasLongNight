@@ -118,6 +118,13 @@ do
             icon = "ReplaceableTextures\\CommandButtons\\BTNBootsOfSpeed.blp",
             description = "산성 약병 산포 약병 +1개 / 피해 +15%p", bonuses = {acidvials = {extraStrikes = 1, damagePct = 0.15}}},
     }
+    -- Run-time gear texts: tooltip banners, reward and pickup notices (string.format: the item name).
+    SurvivorEquipmentData.texts = {
+        pendingBanner = "|cffffcc00미수령 보상 · 이번 도전 중 자동 소멸 없음|r|n",
+        lockedBanner = "|cffffcc00[보관 잠금] 일괄 정리 제외|r|n",
+        rewardSource = "보스 보상", rewardHeld = "\n발밑에 보관 · 수령 전 자동 소멸 없음", rewardBagged = " · 가방에 수령했습니다.",
+        pickup = "장비 획득: %s\n확장 인벤토리에서 장착하세요.",
+    }
     SurvivorEquipmentData.rarities = {
         common = {name = "일반", color = "|cffffffff"},
         rare = {name = "희귀", color = "|cff609fff"},

@@ -16,6 +16,7 @@
   "src/20_system/SurvivorEquipment.lua",
   "src/20_system/SurvivorEquipmentRewards.lua",
   "src/20_system/SurvivorStageData.lua",
+  "src/30_gameplay/SurvivorStageGeometry.lua",
   "src/30_gameplay/SurvivorStage.lua",
   "src/30_gameplay/SurvivorScene.lua",
   "src/30_gameplay/SurvivorStory.lua",

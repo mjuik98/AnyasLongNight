@@ -153,7 +153,7 @@ do
         ALICE_AddIdentifier(enemy, "hsEnemy", "unit")
         orderSerial = orderSerial % SurvivorConfig.enemyOrderGroups + 1
         run.units[enemy].orderGroup = orderSerial
-        StopUnitTime(enemy, run.units[enemy], isBoss and run.timeStopBossUntil or run.timeStopUntil)
+        StopUnitTime(enemy, run.units[enemy], isBoss and run.timeStop.bossUntil or run.timeStop.untilTime)
         if profile then Move(enemy, run.units[enemy], GetUnitX(run.hero), GetUnitY(run.hero), 0, true)
         else IssueTargetOrder(enemy, "attack", run.hero) end
         return true, enemy
@@ -187,6 +187,17 @@ do
     end
     -- One enemy scan (every 0.5 s): guardian shields, elite traits, couriers, rush marchers,
     -- ranged shooters, melee orders and boss patterns. Run time is the elapsed argument.
+    -- Damage to an enemy that a living guardian elite shields (Update assigns shieldSource):
+    -- scaled down while it stays inside the guardian's radius, unchanged otherwise.
+    function SurvivorCombatEnemies.ShieldedDamage(target, record, damage)
+        local source = record.shieldSource
+        if not source or not Enemy(source) then return damage end
+        local guardian = SurvivorConfig.eliteGuardian
+        if (GetUnitX(target) - GetUnitX(source))^2 + (GetUnitY(target) - GetUnitY(source))^2 <= guardian.radius^2 then
+            return damage * guardian.damageTaken
+        end
+        return damage
+    end
     function SurvivorCombatEnemies.Update(elapsed)
         orderPhase = orderPhase % SurvivorConfig.enemyOrderGroups + 1
         local guardians, rushHits = {}, {}
@@ -201,7 +212,7 @@ do
                 if #guardians > 0 and record.alive and not record.boss and record.trait ~= "guardian" then
                     local x, y = GetUnitX(u), GetUnitY(u)
                     for _, guardian in ipairs(guardians) do
-                        if (guardian.x - x)^2 + (guardian.y - y)^2 <= 400^2 then
+                        if (guardian.x - x)^2 + (guardian.y - y)^2 <= SurvivorConfig.eliteGuardian.radius^2 then
                             record.shieldSource = guardian.unit; break
                         end
                     end

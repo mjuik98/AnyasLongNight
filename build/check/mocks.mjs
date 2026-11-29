@@ -86,6 +86,8 @@ function AddSpecialEffectTarget(model,u) return AddSpecialEffect(model,u.x,u.y) 
 function DestroyEffect(e) assert(not e.destroyed); e.destroyed=true end
 function DestroyLightning(e) assert(not e.destroyed); e.destroyed=true end
 function AddLightningEx(kind,visible,x,y,z,tx,ty,tz)return {kind=kind,x=x,y=y,z=z,tx=tx,ty=ty,tz=tz}end
+-- Every point is walkable unless a suite (or stageMocks) defines its own pathing.
+function IsTerrainPathable()return false end
 ANIM_TYPE_ATTACK,ANIM_TYPE_WALK,ANIM_TYPE_STAND='attack','walk','stand'
 function BlzPlaySpecialEffect(effect,animation)effect.animation=animation end
 function ALICE_Create(o) actors[#actors+1]=o end
@@ -150,6 +152,14 @@ RunSession = {GetElapsed=function() return now end,
         if not ok then errors[#errors+1]=label..": "..tostring(result) end
         return ok,result
     end,
+    AttemptEach=function(errors,label,list,action)
+        local index=1
+        while index<=#list do
+            RunSession.Attempt(errors,label,function()
+                while index<=#list do local item=list[index];index=index+1;action(item) end
+            end)
+        end
+    end,
     CancelTimer=function(errors,label,timer)
         if not timer then return end
         RunSession.Attempt(errors,label.." pause",function() PauseTimer(timer) end)
@@ -200,7 +210,7 @@ local internalFiles = {
     screen = {"SurvivorScreenEffects"}, board = {"SurvivorDamageBoard"}, hud = {"SurvivorNativeHUD"},
     loot = {"SurvivorLootUI"}, loadout = {"SurvivorNativeLoadout"}, inventory = {"SurvivorInventoryPause"},
     metrics = {"SurvivorMetrics"}, augments = {"SurvivorAugments", "SurvivorStats", "SurvivorAugmentsText"}, equipment = {"SurvivorEquipment", "SurvivorEquipmentCatalog", "SurvivorEquipmentRewards"},
-    story = {"SurvivorStory", "SurvivorScene"}, stage = {"SurvivorStage"}, expedition = {"SurvivorExpedition"},
+    story = {"SurvivorStory", "SurvivorScene"}, stage = {"SurvivorStage"}, geometry = {"SurvivorStageGeometry"}, expedition = {"SurvivorExpedition"},
 }
 -- Every function defined in the module's files that globals reach (tables up to three
 -- levels deep, closures through their upvalues); cached per module and rebuilt once on a miss.
@@ -213,9 +223,20 @@ local function OwnedFunctions(module)
         return false
     end
     local seen,queue={}, {}
+    -- A shared wrapper defined elsewhere (SurvivorUtil.ActorStep) holds a module function
+    -- as its upvalue: look one closure through it.
+    local function Function(fn)
+        if seen[fn] then return end
+        seen[fn]=true
+        if Owned(fn) then queue[#queue+1]=fn; return end
+        for i=1,255 do
+            local name,value=debug.getupvalue(fn,i); if not name then break end
+            if type(value)=="function" and not seen[value] and Owned(value) then seen[value]=true; queue[#queue+1]=value end
+        end
+    end
     local function Visit(value,depth)
         if seen[value] then return end
-        if type(value)=="function" then seen[value]=true; if Owned(value) then queue[#queue+1]=value end
+        if type(value)=="function" then Function(value)
         elseif type(value)=="table" and depth<3 then seen[value]=true; for _,child in pairs(value) do Visit(child,depth+1) end end
     end
     for name,value in pairs(_G) do if name~="_G" and name~="package" then Visit(value,0) end end
@@ -224,7 +245,7 @@ local function OwnedFunctions(module)
         local fn=queue[head]; head=head+1
         for i=1,255 do
             local name,value=debug.getupvalue(fn,i); if not name then break end
-            if type(value)=="function" and not seen[value] then seen[value]=true; if Owned(value) then queue[#queue+1]=value end end
+            if type(value)=="function" then Function(value) end
         end
     end
     internalFunctions[module]=queue
@@ -273,6 +294,8 @@ function StoryScene() return Internal("story","scene") end
 -- the applied stage's view (scenery, weather, painted terrain, pathing) that each Apply replaces.
 function StageRun() return Internal("stage","run") end
 function StageView() return Internal("stage","view") end
+-- The applied stage's geometry (SurvivorStageGeometry's NewLayout()): blocked cells, walls, reachable nodes, lava.
+function StageGeometry() return Internal("geometry","layout") end
 -- Expedition's run (journal records, current stage markers); EndStage and Reset replace it.
 function ExpeditionRun() return Internal("expedition","run") end
 function NewCombat(weapon)
@@ -322,6 +345,20 @@ function EnemyAt(units,x,y,fly)
     units[u]={enemy=true,alive=true,baseSpeed=220}
     CombatRun().enemyCount=select(1,SurvivorCombat.Counts())+1
     return u
+end
+`;
+// Native damage-event readers over the eventUnit/eventSource/eventDamage globals a suite's
+// own UnitDamageTarget (or ReceiveHeroDamage) sets before playing the damage trigger.
+export const damageEventMocks = String.raw`
+function GetTriggerUnit()return eventUnit end
+function GetEventDamage()return eventDamage end
+function GetEventDamageSource()return eventSource end
+function BlzSetEventDamage(amount)eventDamage=amount end
+-- The hero takes damage from source through combat's damage trigger; returns the dealt amount.
+function ReceiveHeroDamage(hero,source,damage)
+    eventUnit,eventSource,eventDamage=hero,source,damage
+    CombatRun().damageTrigger.action()
+    return eventDamage
 end
 `;
 export const bossTelegraphMocks = mocks + String.raw`

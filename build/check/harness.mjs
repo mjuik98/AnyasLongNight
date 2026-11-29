@@ -51,3 +51,5 @@ export const equipment = SourceRange('SurvivorEquipmentData', 'SurvivorEquipment
 export const lifecycle = SourceRange('SurvivorSetup', 'AnyasLongNight');
 // The story and the scene engine that stages it.
 export const story = SourceRange('SurvivorScene', 'SurvivorStory');
+// The stage presentation and the geometry it builds.
+export const stage = SourceRange('SurvivorStageGeometry', 'SurvivorStage');

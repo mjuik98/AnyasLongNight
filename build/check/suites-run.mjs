@@ -1,6 +1,6 @@
 // Run lifecycle: stage transitions, enemies, pauses, teardown, failures and ALICE scheduling.
 import {augments, combat, config, equipment, metrics, suite, lifecycle} from './harness.mjs';
-import {gearMocks, mocks} from './mocks.mjs';
+import {gearMocks, mocks, damageEventMocks} from './mocks.mjs';
 suite('all five boss transitions wait for cleanup and explicit story continuation', mocks + String.raw`
 TrackPeriodic()
 OnInit={final=function() end}
@@ -102,7 +102,6 @@ suite('elite traits and boss spawning retain their visible actors without instru
 PATHING_TYPE_WALKABILITY,PLAYER_NEUTRAL_AGGRESSIVE='walk',12
 function GetRandomInt(a,b)return a end
 function GetRandomReal(a,b)return a end
-function IsTerrainPathable()return false end
 function BlzSetUnitName(unit,name)unit.name=name end
 function BlzSetUnitBaseDamage(unit,value)unit.damage=value end
 function BlzGetUnitAttackCooldown()return 1.5 end
@@ -168,7 +167,6 @@ suite('enemies rotate across allied Neutral Hostile look-alike owners and stagge
 PATHING_TYPE_WALKABILITY,PLAYER_NEUTRAL_AGGRESSIVE='walk',12
 function GetRandomInt(a,b)return a end
 function GetRandomReal(a,b)return a end
-function IsTerrainPathable()return false end
 for _,name in ipairs({'BlzSetUnitName','BlzSetUnitBaseDamage','BlzSetUnitAttackCooldown','SetUnitScale','SetUnitVertexColor',
     'ALICE_AddIdentifier','SetUnitCreepGuard','RemoveGuardPosition','BlzUnitDisableAbility','IssueImmediateOrder','SetUnitFacing','SetUnitAnimation'})do
     _G[name]=function()end
@@ -240,7 +238,6 @@ PATHING_TYPE_WALKABILITY,PLAYER_NEUTRAL_AGGRESSIVE='walk',12
 function GetRandomInt(a,b)return a end
 rushAngles={}
 function GetRandomReal(a,b)if b==2*math.pi and #rushAngles>0 then return table.remove(rushAngles,1)end;return a end
-function IsTerrainPathable()return false end
 for _,name in ipairs({'BlzSetUnitName','BlzSetUnitBaseDamage','BlzSetUnitAttackCooldown','SetUnitScale','SetUnitVertexColor',
     'ALICE_AddIdentifier','SetUnitCreepGuard','RemoveGuardPosition','BlzUnitDisableAbility','IssueImmediateOrder','SetUnitAnimation'})do
     _G[name]=function()end
@@ -254,10 +251,7 @@ function OrderId(order)return order end
 function AddSpecialEffect(model,x,y)return {model=model,x=x,y=y}end
 function BlzSetSpecialEffectAlpha(e,alpha)e.alpha=alpha end
 function BlzSetSpecialEffectYaw(e,yaw)e.yaw=yaw end
-function GetTriggerUnit()return eventUnit end
-function GetEventDamage()return eventDamage end
-function GetEventDamageSource()return eventSource end
-function BlzSetEventDamage(amount)eventDamage=amount end
+${damageEventMocks}
 function UnitDamageTarget(source,u,amount)
     eventUnit,eventSource,eventDamage=u,source,amount
     for _,t in ipairs(triggers)do if not t.destroyed and t.event=='damage'then t.action()end end
@@ -576,7 +570,6 @@ function GetRectMinY(rect)return rect.minY end
 function GetRectMaxY(rect)return rect.maxY end
 function GetRectCenterX(rect)return (rect.minX+rect.maxX)/2 end
 function GetRectCenterY(rect)return (rect.minY+rect.maxY)/2 end
-function IsTerrainPathable()return false end
 function BlzSetHeroProperName()if failName then error('injected hero name failure')end end
 SurvivorUI={HidePanel=function()end,ResetScreenEffects=function()end,BeginRun=function()end,ShowResult=function(reason)resultReason=reason end}
 SurvivorStory={Reset=function()end,Cleanup=function()storyCleaned=true end}
@@ -622,7 +615,6 @@ function GetRectMinY(rect)return rect.minY end
 function GetRectMaxY(rect)return rect.maxY end
 function GetRectCenterX(rect)return (rect.minX+rect.maxX)/2 end
 function GetRectCenterY(rect)return (rect.minY+rect.maxY)/2 end
-function IsTerrainPathable()return false end
 function BlzSetHeroProperName()end
 TrackPeriodic(false)
 function TriggerRegisterPlayerUnitEvent()end
@@ -710,7 +702,6 @@ SurvivorStage.Apply=function()end
 `);
 
 suite('run-clock soul burst cooldown and the status-death guard reset across runs and after proc failures', mocks + String.raw`
-function AddLightningEx()return {}end
 `, [config, metrics, augments, combat], String.raw`
 local cfg=SurvivorConfig.status
 local function Kill(u)
@@ -924,7 +915,6 @@ SurvivorExpedition.Reset() -- Must not retry the failed handle.
 `);
 
 suite('combat trigger failures reach the run owner and a failed death proc keeps its kill reward', mocks + String.raw`
-function AddLightningEx()return {}end
 `, [config, metrics, augments, combat], String.raw`
 local failures={}
 RunSession.Fail=function(message)failures[#failures+1]=tostring(message)end
@@ -1778,7 +1768,6 @@ SurvivorEquipment.Cleanup()
 `);
 
 suite('putress set effects spread poison, burst cursed deaths and strengthen reactions', mocks + String.raw`
-function AddLightningEx()return {}end
 `, [config, metrics, augments, combat], String.raw`
 local hero,build,units=NewCombat('plaguedart')
 local apply=SurvivorCombatStatus.Apply;local hit=Internal('combat','Hit')

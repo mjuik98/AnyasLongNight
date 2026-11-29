@@ -1,5 +1,6 @@
 -- Level rewards: a queue of hero levels the unit already reached, each consumed by one
--- growth choice. Not a second level/XP system; the hero unit owns both. Works on the
+-- growth choice, and the supply pickups' rewards (healing, XP, purge, time stop).
+-- Not a second level/XP system; the hero unit owns both. Works on the
 -- lifecycle's run record (AnyasLongNight's NewRun()), which Attach hands over; the queue
 -- fields (queuedLevels, queueHead, observedLevel, rewardLevel, offers, rerollsRemaining,
 -- choiceGrace, levelTrigger, firstEvolution) live there with the rest of the run.
@@ -54,6 +55,43 @@ do
             -- Defer the modal UI to Step, outside Warcraft's level-up/death event.
             SurvivorProgression.Queue()
         end))
+    end
+    -- Each supply pickup kind (SurvivorConfig.bonusProps.drops) applies its effect and
+    -- returns the notice to show (bonusProps[kind].notice).
+    local supplyEffects = {
+        recovery = function(config)
+            local maximum, before = BlzGetUnitMaxHP(record.hero), GetWidgetLife(record.hero)
+            local after = math.min(maximum, before + maximum * config.healFraction)
+            SetWidgetLife(record.hero, after)
+            return string.format(config.recovery.notice, math.floor(after - before))
+        end,
+        experienceProp = function(config)
+            local amount = math.floor(config.experience * SurvivorConfig.stageXP[record.stage])
+            SurvivorProgression.AwardXP(amount)
+            return string.format(config.experienceProp.notice, amount)
+        end,
+        purge = function(config)
+            return string.format(config.purge.notice, SurvivorCombat.PurgeNearby())
+        end,
+        timeStop = function(config)
+            SurvivorCombat.StopTime()
+            return string.format(config.timeStop.notice, config.timeStopDuration)
+        end,
+    }
+    for _, drop in ipairs(SurvivorConfig.bonusProps.drops) do
+        assert(supplyEffects[drop.kind], "Supply drop needs an effect " .. drop.kind)
+    end
+    -- A picked-up supply reward (combat's bonus callback): its effect, then its notice.
+    function SurvivorProgression.SupplyReward(kind)
+        local ok, message = pcall(function()
+            if not RunSession.IsRunning() or not SurvivorUtil.UnitLive(record.hero) then return end
+            local effect = supplyEffects[kind]
+            if not effect then return end
+            local notice = effect(SurvivorConfig.bonusProps)
+            SurvivorUtil.Present("bonus notice", SurvivorUI.Notify, notice)
+        end)
+        -- Purge kills run inside this pickup event; teardown waits for the session callback.
+        if not ok then RunSession.RequestFail(message) end
     end
     -- A short pause before the next queued choice after a modal closes.
     function SurvivorProgression.HoldChoices() record.choiceGrace = 0.25 end

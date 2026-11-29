@@ -11,7 +11,10 @@ do
     function SurvivorCombatSupplies.Bind(combat)
         Enemy, ProcVisual, SetUnitPause = combat.Enemy, combat.ProcVisual, combat.SetUnitPause
     end
-    -- The run table owned by SurvivorCombat (hero, units, bounds, bonusItems/bonusCount/nextBonusAt).
+    -- The run table owned by SurvivorCombat (hero, units, bounds and run.supplies).
+    -- run.supplies: crates broken this stage, when the next crate may spawn, dropped
+    -- pickup items and the purge guard (a purge's kills skip death procs).
+    function SurvivorCombatSupplies.NewState() return {count = 0, nextAt = 0, items = {}, purging = false} end
     function SurvivorCombatSupplies.Attach(state) run = state end
     function SurvivorCombatSupplies.PurgeNearby()
         if not RunSession.IsRunning() or not Alive(run.hero) then return 0 end
@@ -21,8 +24,8 @@ do
             if Enemy(u) and (GetUnitX(u) - x)^2 + (GetUnitY(u) - y)^2 <= config.purgeRadius^2 then victims[#victims + 1] = u end
         end
         table.sort(victims, function(a, b) return GetHandleId(a) < GetHandleId(b) end)
-        local previous = run.purging
-        run.purging = true
+        local previous = run.supplies.purging
+        run.supplies.purging = true
         local ok, message = pcall(function()
             for _, u in ipairs(victims) do
                 if not RunSession.IsRunning() or not Alive(run.hero) then break end
@@ -32,7 +35,7 @@ do
                 end
             end
         end)
-        run.purging = previous
+        run.supplies.purging = previous
         if not ok then error(message, 0) end
         ProcVisual(x, y, Height(x, y), SurvivorConfig.emberBurstModel, config.purgeRadius / 300)
         return count
@@ -47,14 +50,14 @@ do
         error("Bonus drop weights must total 100")
     end
     local function DiscardItem(item)
-        run.bonusItems[item] = nil
+        run.supplies.items[item] = nil
         SurvivorUtil.RemoveItemIfPresent(item)
     end
     function SurvivorCombatSupplies.ClearItems()
-        while next(run.bonusItems) ~= nil do DiscardItem(next(run.bonusItems)) end
+        while next(run.supplies.items) ~= nil do DiscardItem(next(run.supplies.items)) end
     end
     function SurvivorCombatSupplies.Collect(item)
-        local record = run.bonusItems[item]
+        local record = run.supplies.items[item]
         if not record or not RunSession.IsRunning() or not Alive(run.hero) then return end
         -- Detach before removing the native item or invoking a possibly reentrant reward.
         DiscardItem(item)
@@ -65,12 +68,12 @@ do
         local itemId = config[kind].itemId
         local item = CreateItem(itemId, x, y)
         assert(item ~= nil and GetItemTypeId(item) == itemId, "Bonus pickup object ID is missing")
-        run.bonusItems[item] = {kind = kind, expires = RunSession.GetElapsed() + config.itemLifetime}
+        run.supplies.items[item] = {kind = kind, expires = RunSession.GetElapsed() + config.itemLifetime}
     end
     -- Collects nearby or pending pickups and expires old ones (also each status tick).
     function SurvivorCombatSupplies.UpdateItems(elapsed)
         local config, hx, hy = SurvivorConfig.bonusProps, GetUnitX(run.hero), GetUnitY(run.hero)
-        for item, record in pairs(run.bonusItems) do
+        for item, record in pairs(run.supplies.items) do
             -- An automatically consumed powerup may already have no native handle.
             -- A paused pickup retains its reward until the next running update.
             if record.pending then SurvivorCombatSupplies.Collect(item)
@@ -85,7 +88,7 @@ do
     end
     -- Removes a supply crate (alive or broken) without any drop.
     function SurvivorCombatSupplies.Remove(u, record)
-        if record.alive then run.bonusCount = math.max(0, run.bonusCount - 1) end
+        if record.alive then run.supplies.count = math.max(0, run.supplies.count - 1) end
         if record.cosmetic then DestroyEffect(record.cosmetic); record.cosmetic = nil end
         ALICE_RemoveIdentifier(u, "hsEnemy")
         run.units[u] = nil
@@ -98,9 +101,9 @@ do
         for u, record in pairs(run.units) do
             if record.bonus and elapsed >= (record.alive and record.expiresAt or record.removeAt) then SurvivorCombatSupplies.Remove(u, record) end
         end
-        if elapsed < run.nextBonusAt or run.bonusCount >= config.limit or run.boss ~= nil or run.bossDefeated
+        if elapsed < run.supplies.nextAt or run.supplies.count >= config.limit or run.boss ~= nil or run.bossDefeated
             or elapsed - run.stageStarted >= SurvivorConfig.StageTiming(run.stage).bossStart then return end
-        run.nextBonusAt = elapsed + config.retry
+        run.supplies.nextAt = elapsed + config.retry
         local hx, hy = GetUnitX(run.hero), GetUnitY(run.hero)
         for _ = 1, 16 do
             local angle, distance = GetRandomReal(0, 2 * math.pi), GetRandomReal(config.distanceMin, config.distanceMax)
@@ -123,7 +126,7 @@ do
                 local prop = CreateUnit(Player(PLAYER_NEUTRAL_PASSIVE), config.unitId, x, y, GetRandomReal(0, 360))
                 assert(prop ~= nil and GetUnitTypeId(prop) == config.unitId, "Bonus prop object ID is missing")
                 run.units[prop] = {bonus = true, alive = true, expiresAt = elapsed + config.lifetime}
-                run.bonusCount = run.bonusCount + 1
+                run.supplies.count = run.supplies.count + 1
                 BlzSetUnitMaxHP(prop, config.hits)
                 SetWidgetLife(prop, config.hits)
                 BlzSetUnitName(prop, config.name)
@@ -133,14 +136,14 @@ do
                 BlzSetSpecialEffectScale(marker, 0.55)
                 BlzSetSpecialEffectColor(marker, config.color[1], config.color[2], config.color[3])
                 ALICE_AddIdentifier(prop, "hsEnemy", "unit")
-                run.nextBonusAt = elapsed + GetRandomReal(config.intervalMin, config.intervalMax)
+                run.supplies.nextAt = elapsed + GetRandomReal(config.intervalMin, config.intervalMax)
                 return
             end
         end
     end
     -- A broken crate drops one rolled pickup; called from the run death event.
     function SurvivorCombatSupplies.OnBroken(dead, record)
-        run.bonusCount = math.max(0, run.bonusCount - 1)
+        run.supplies.count = math.max(0, run.supplies.count - 1)
         record.removeAt = RunSession.GetElapsed() + 0.2
         ALICE_RemoveIdentifier(dead, "hsEnemy")
         if RunSession.IsRunning() and Alive(run.hero) then
@@ -149,7 +152,7 @@ do
     end
     -- Only the hero collects pickups; one picked up during a pause is granted on resume.
     function SurvivorCombatSupplies.OnPickup(item)
-        local record = run.bonusItems[item]
+        local record = run.supplies.items[item]
         if not record then return end
         if RunSession.IsRunning() then SurvivorCombatSupplies.Collect(item)
         else record.pending = true end

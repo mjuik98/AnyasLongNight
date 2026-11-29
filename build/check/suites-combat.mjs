@@ -1,6 +1,6 @@
 // Combat: supplies, spawning, weapons, status effects, sets and boss telegraphs.
 import {augments, combat, config, metrics, suite, lifecycle} from './harness.mjs';
-import {bossTelegraphMocks, mocks} from './mocks.mjs';
+import {bossTelegraphMocks, mocks, damageEventMocks} from './mocks.mjs';
 suite('breakable supplies spawn on accessible ground, reward once, pause and clean without enemy kills', mocks + String.raw`
 PATHING_TYPE_WALKABILITY,PLAYER_NEUTRAL_PASSIVE='walk',24
 local angle=0
@@ -11,10 +11,7 @@ function IsTerrainPathable()return blocked==true end
 function ALICE_AddIdentifier(u,id)u.identifier=id end
 function ALICE_RemoveIdentifier(u)u.identifier=nil end
 function BlzSetUnitName(u,name)u.name=name end
-function GetTriggerUnit()return eventUnit end
-function GetEventDamage()return eventDamage end
-function GetEventDamageSource()return eventSource end
-function BlzSetEventDamage(amount)eventDamage=amount end
+${damageEventMocks}
 function GetItemX(item)return item.x end
 function GetItemY(item)return item.y end
 function GetManipulatedItem()return eventItem end
@@ -33,7 +30,7 @@ CombatRun().onDeath=function()deaths=deaths+1 end
 local update=SurvivorCombatSupplies.Update
 local hit=Internal('combat','Hit')
 local function Props()local list={};for u,r in pairs(units)do if r.bonus and r.alive then list[#list+1]=u end end;return list end
-local items=CombatRun().bonusItems
+local items=CombatRun().supplies.items
 local function OnlyItem()local item=next(items);assert(item and next(items,item)==nil);return item end
 local function Pickup(item,unit)
     eventUnit,eventItem=unit or hero,item
@@ -73,10 +70,10 @@ assert(units[prop].bonus==true and prop.id==propType and prop.name==propName and
     'Spawn appearance and name cannot reveal the future drop')
 local marker=units[prop].cosmetic
 -- Keep spawning under control to inspect expiry and pause independently.
-CombatRun().nextBonusAt=10000
+CombatRun().supplies.nextAt=10000
 state='INVENTORY';now=120;SurvivorCombat.UpdateEnemies(now);assert(not prop.removed)
 state='RUNNING';SurvivorCombat.UpdateEnemies(now);assert(prop.removed and marker.destroyed and #rewards==1)
-SurvivorCombat.BeginStage(2,120);assert(CombatRun().nextBonusAt==140)
+SurvivorCombat.BeginStage(2,120);assert(CombatRun().supplies.nextAt==140)
 now=140;SurvivorCombat.UpdateEnemies(now);assert(#Props()==1)
 now=175;SurvivorCombat.UpdateEnemies(now);assert(#Props()==2 and SurvivorCombat.Counts()==0)
 now=195;SurvivorCombat.UpdateEnemies(now);assert(#Props()==2,'Live supply limit is independent of enemies')
@@ -154,7 +151,6 @@ suite('time stop preserves enemy missiles, hazards and special clocks for eight 
 PATHING_TYPE_WALKABILITY,PLAYER_NEUTRAL_AGGRESSIVE='walk',12
 function GetRandomInt(a,b)return a end
 function GetRandomReal(a,b)return a end
-function IsTerrainPathable()return false end
 function BlzSetUnitName(u,n)u.name=n end
 function BlzSetUnitBaseDamage(u,d)u.damage=d end
 function BlzGetUnitAttackCooldown()return 1.5 end
@@ -173,10 +169,7 @@ function OrderId(x)return x end
 function SetUnitTimeScale(u,s)u.timeScale=s end
 function BlzSetSpecialEffectTimeScale(e,s)e.timeScale=s end
 SurvivorStage.Get=function()return{ids={melee='sm01',ranged='sr01',boss='sb01'},color={180,220,185}}end
-function GetTriggerUnit()return eventUnit end
-function GetEventDamage()return eventDamage end
-function GetEventDamageSource()return eventSource end
-function BlzSetEventDamage(d)eventDamage=d end
+${damageEventMocks}
 `, [config,metrics,augments,combat], String.raw`
 local hero,build,units=NewCombat('firebolt')
 local source=EnemyAt(units,400,0,false);units[source].damageScale=1
@@ -245,10 +238,10 @@ assert(source.color[1]==94 and boss.color[1]==81,'Repeated pickups cannot darken
 now=17.99;SurvivorCombat.UpdateStatus(.02);assert(source.paused)
 now=18;SurvivorCombat.UpdateStatus(.02);assert(not source.paused and late.paused and source.color[1]==210 and late.color[1]==180)
 now=19;SurvivorCombat.StopTime();state='STAGE_CLEAR';SurvivorCombat.SetPaused(true,'STAGE_CLEAR')
-SurvivorCombat.ClearBattlefield();assert(CombatRun().timeStopUntil==0 and source.color[1]==210)
+SurvivorCombat.ClearBattlefield();assert(CombatRun().timeStop.untilTime==0 and source.color[1]==210)
 SurvivorCombat.Cleanup()
 hero,build,units=NewCombat('firebolt');source=EnemyAt(units,400,0,false)
-assert(CombatRun().timeStopUntil==0 and not source.paused,'Restart cannot inherit time stop')
+assert(CombatRun().timeStop.untilTime==0 and not source.paused,'Restart cannot inherit time stop')
 -- Pause reasons overlap: a unit stays paused while any reason holds, and the last one
 -- restores the native state from before the first (an outside pause survives).
 state='RUNNING';now=20;local held=EnemyAt(units,500,0,false);local free=EnemyAt(units,520,0,false);held.paused=true
@@ -272,7 +265,7 @@ function AddHeroXP(u,amount)assert(not u.xpSuspended);u.xp=(u.xp or 0)+amount;u.
 purges,stops=0,0
 SurvivorCombat={PurgeNearby=function()purges=purges+1;return 2 end,StopTime=function()stops=stops+1 end}
 `, [config,lifecycle], String.raw`
-local reward=Internal('lifecycle','BonusReward')
+local reward=SurvivorProgression.SupplyReward
 local hero=CreateUnit(0,'hero',0,0,0);hero.maxLife=500;hero.life=200
 LifecycleRun().hero=hero;LifecycleRun().stage=1
 reward('recovery');assert(hero.life==300)
@@ -559,18 +552,10 @@ for _,entry in ipairs(beams)do assert(entry.cleaned and entry.lightning==nil)end
 
 suite('shadow escape blinks through walkable routes, protects once per stage, releases native invulnerability and survives presentation failures', mocks + String.raw`
 PATHING_TYPE_WALKABILITY='walk'
-function IsTerrainPathable()return false end
 function BlzIsUnitInvulnerable(u)return u.invulnerable==true end
 function SetUnitInvulnerable(u,value)u.invulnerable=value end
-function BlzSetEventDamage(value)eventDamage=value end
-function GetEventDamage()return eventDamage end
-function GetEventDamageSource()return eventSource end
-function GetTriggerUnit()return eventTarget end
-function Receive(hero,source,damage)
-    eventTarget,eventSource,eventDamage=hero,source,damage
-    CombatRun().damageTrigger.action()
-    return eventDamage
-end
+${damageEventMocks}
+Receive=ReceiveHeroDamage
 `, [config,metrics,augments,combat], String.raw`
 local hero,build,units=NewCombat('firebolt')
 hero.maxLife,hero.life=1000,100
@@ -585,7 +570,7 @@ assert(not ready and remaining==2.5 and uses==1 and SurvivorCombat.StageEscapeUs
 assert(#actors==2 and actors[1].visual.model==SurvivorConfig.escapeDepartureModel
     and actors[2].visual.model==SurvivorConfig.escapeArrivalModel
     and actors[1].x==0 and actors[2].x==hero.x and actors[2].y==hero.y)
-local shell=CombatRun().escapeEffect
+local shell=CombatRun().survival.escapeEffect
 local x,y=hero.x,hero.y
 assert(Receive(hero,source,1000)==0 and hero.life==300 and hero.x==x and hero.y==y and #actors==2)
 state='CHOOSING';SurvivorCombat.UpdateStatus(10)
@@ -909,7 +894,7 @@ SurvivorStage.LineClear=function(ax,ay,bx,by)return by>=0 end
 local xReads,yReads=0,0;local oldX,oldY=GetUnitX,GetUnitY
 GetUnitX=function(u)xReads=xReads+1;return oldX(u)end;GetUnitY=function(u)yReads=yReads+1;return oldY(u)end
 SurvivorMetrics.Enable(true)
-SurvivorCombatWeapons.Shatter(dead,units[dead])
+SurvivorCombatWeapons.EnemyDeath(dead,units[dead])
 assert(#actors==3 and xReads<=5 and yReads<=5,'Nearby coordinates are read once and top-three selection skips distant native reads')
 assert(actors[1].dx==1 and actors[1].dy==0 and actors[2].dx==1 and actors[2].dy==0 and actors[3].dx==0 and actors[3].dy==1,
     'Shatter retains distance then handle ordering, including ties and line-of-sight exclusions')
@@ -1307,14 +1292,8 @@ end
 suite('bulwark reduces incoming damage after melee hits without stacking and respects shields, pause and expiry', mocks + String.raw`
 function BlzIsUnitInvulnerable(u)return u.invulnerable==true end
 function SetUnitInvulnerable(u,value)u.invulnerable=value end
-function BlzSetEventDamage(value)eventDamage=value end
-function GetEventDamage()return eventDamage end
-function GetEventDamageSource()return eventSource end
-function GetTriggerUnit()return eventTarget end
-function Receive(hero,source,damage)
-    eventTarget,eventSource,eventDamage=hero,source,damage
-    CombatRun().damageTrigger.action();return eventDamage
-end
+${damageEventMocks}
+Receive=ReceiveHeroDamage
 function SurvivorExpedition.RiskActive()return risk==true end
 `, [config,metrics,augments,combat], String.raw`
 for _,weapon in ipairs({'orbitblade','frontslash','wraithguard','corrosion'})do
@@ -1324,7 +1303,7 @@ for _,weapon in ipairs({'orbitblade','frontslash','wraithguard','corrosion'})do
     hit(enemy,1,weapon);assert(Receive(hero,enemy,100)==85,weapon)
     now=1;hit(enemy,1,weapon);assert(Receive(hero,enemy,100)==85,'Protection refreshes instead of stacking')
     risk=true;assert(Receive(hero,enemy,100)==106.25);risk=false
-    CombatRun().ward=50;CombatRun().wardUntil=10
+    CombatRun().survival.ward=50;CombatRun().survival.wardUntil=10
     assert(Receive(hero,enemy,100)==35,'Apply damage reduction before absorbing the remaining damage with a ward')
     state='CHOOSING';assert(Receive(hero,enemy,100)==0);state='RUNNING'
     assert(Receive(hero,enemy,100)==85)
@@ -1439,7 +1418,6 @@ end
 `);
 
 suite('multicast snapshots contain only the selected weapon and retain cast-time values', mocks + String.raw`
-function AddLightningEx()return {}end
 function GetRandomInt()return 1 end
 `, [config,metrics,augments,combat], String.raw`
 for _,weapon in ipairs({'firebolt','flamefield','chainlightning','monsoon','frontslash','frostshard','frostnova','blizzard','meteor','thunderorb','returnblade'})do
@@ -1461,7 +1439,6 @@ end
 `);
 
 suite('putress weapons fire through shared engines and attribute damage to their own id', mocks + String.raw`
-function AddLightningEx()return {}end
 function GetRandomInt()return 1 end
 `, [config,metrics,augments,combat], String.raw`
 local ids={'plaguedart','plaguetrail','corrosion','plaguepool','deathcoil','soulchain','wraithguard','shadowscythe',
@@ -1491,7 +1468,6 @@ end
 `);
 
 suite('putress poison ticks, curse amplifies, reaction consumes poison and extra attacks halve stacks', mocks + String.raw`
-function AddLightningEx()return {}end
 `, [config,metrics,augments,combat], String.raw`
 local hero,build,units=NewCombat('plaguedart');local target=EnemyAt(units,150,0,false);target.life=100000
 local hit=Internal('combat','Hit');local cfg=SurvivorConfig.status
@@ -1543,7 +1519,6 @@ assert(next(CombatRun().status.poison)==nil)
 `);
 
 suite('putress throws follow a Bezier arc and land on the point locked at release', mocks + String.raw`
-function AddLightningEx()return {}end
 function GetRandomInt()return 1 end
 `, [config,metrics,augments,combat], String.raw`
 local hero,build,units=NewCombat('plaguepool');local target=EnemyAt(units,400,0,false);target.life=100000
@@ -1564,7 +1539,6 @@ SurvivorCombat.Cleanup()
 `);
 
 suite('putress weapon visuals use their configured models, sizes and opacity', mocks + String.raw`
-function AddLightningEx()return {}end
 function BlzSetSpecialEffectScale(e,v)e.scale=v end
 function BlzSetSpecialEffectAlpha(e,v)e.alpha=v end
 function BlzSetSpecialEffectColor(e,r,g,b)e.color={r,g,b}end
@@ -1606,7 +1580,6 @@ SurvivorCombat.Cleanup()
 `);
 
 suite('combat effects keep one model per role and boss blasts show one sized ring', mocks + String.raw`
-function AddLightningEx()return {}end
 function BlzSetSpecialEffectScale(e,v)e.scale=v end
 `, [config,metrics,augments,combat], String.raw`
 local c,w=SurvivorConfig,SurvivorConfig.weapons
@@ -1629,10 +1602,8 @@ SurvivorCombat.Cleanup()
 
 suite('elite and boss dash arrows follow their real route and preserve lingering fire and search advantages', mocks + String.raw`
 SurvivorExpedition.UseAdvantage=function()return false end
-function AddLightningEx()return {}end
 function BlzSetSpecialEffectScale(e,v)e.scale=v end
 function BlzSetSpecialEffectYaw(e,v)e.yaw=v end
-function IsTerrainPathable()return false end
 function IsUnitPaused(u)return u.paused==true end
 function PauseUnit(u,v)u.paused=v end
 function SetUnitFacing()end

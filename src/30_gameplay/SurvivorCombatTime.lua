@@ -1,8 +1,7 @@
 -- Combat time: the pause reasons a unit sits in, each unit's own clock, the time-stop
 -- rune (stopped enemies, the boss's shorter stop and the screen filter) and the time
 -- scale of hostile combat objects. SurvivorCombat binds its primitives once and attaches
--- each run table; the time fields live in it (frozen, timeStopUntil, timeStopBossUntil,
--- timeStopUnits, hostileObjects).
+-- each run table; the time fields live in it (frozen, hostileObjects and run.timeStop).
 SurvivorCombatTime = {}
 do
     local run = nil
@@ -13,6 +12,8 @@ do
         Enemy, ObjectStyle, Outside = combat.Enemy, combat.ObjectStyle, combat.Outside
     end
     -- The run table owned by SurvivorCombat (units, frozen and the time-stop fields).
+    -- run.timeStop: until when enemies and bosses stay stopped and which units sit in it.
+    function SurvivorCombatTime.NewState() return {untilTime = 0, bossUntil = 0, units = {}} end
     function SurvivorCombatTime.Attach(state) run = state end
     local function UnitTimeStopped(u, now)
         local record = run.units[u]
@@ -48,7 +49,7 @@ do
         if not object.hostile then return false end
         -- Keep source-bound motion synchronized with the unit's pause state.
         if object.identifier == "hsBossSpecial" and not object.trail then return UnitTimeStopped(object.source) end
-        return RunSession.GetElapsed() < run.timeStopUntil
+        return RunSession.GetElapsed() < run.timeStop.untilTime
     end
     local function ObjectTimeScale(object, stopped)
         local scale = stopped and 0 or 1
@@ -71,7 +72,7 @@ do
         if deadline <= now or not Enemy(u) then return end
         if not record.timeStopUntil then record.timeStopStarted = now end
         record.timeStopUntil = deadline
-        run.timeStopUnits[u] = true
+        run.timeStop.units[u] = true
         SetUnitPause(u, record, "timeStop", true)
         SetUnitTimeScale(u, 0)
         Status.Color(u, record, true)
@@ -88,42 +89,42 @@ do
             if record.cosmetic then BlzSetSpecialEffectTimeScale(record.cosmetic, run.frozen and 0 or 1) end
         end
         record.timeStopUntil, record.timeStopStarted = nil, nil
-        run.timeStopUnits[u] = nil
+        run.timeStop.units[u] = nil
     end
     local function RefreshTimeStopFilter(immediate)
         Outside.TimeStopFilter(not immediate and not run.frozen and RunSession.IsRunning()
-            and RunSession.GetElapsed() < run.timeStopUntil, immediate)
+            and RunSession.GetElapsed() < run.timeStop.untilTime, immediate)
     end
     local function UpdateTimeStop(now, force)
-        if run.timeStopUntil == 0 and next(run.timeStopUnits) == nil and not force then return end
-        for u in pairs(run.timeStopUnits) do
+        if run.timeStop.untilTime == 0 and next(run.timeStop.units) == nil and not force then return end
+        for u in pairs(run.timeStop.units) do
             local record = run.units[u]
-            if not record or not record.alive then run.timeStopUnits[u] = nil
+            if not record or not record.alive then run.timeStop.units[u] = nil
             elseif now >= record.timeStopUntil then ReleaseUnitTime(u, record, now) end
         end
         for object in pairs(run.hostileObjects) do
             local stopped = run.frozen or HostileStopped(object)
             if object.timeStopVisualFrozen ~= stopped then ObjectTimeScale(object, stopped) end
         end
-        if now >= run.timeStopUntil and next(run.timeStopUnits) == nil then run.timeStopUntil, run.timeStopBossUntil = 0, 0 end
+        if now >= run.timeStop.untilTime and next(run.timeStop.units) == nil then run.timeStop.untilTime, run.timeStop.bossUntil = 0, 0 end
         RefreshTimeStopFilter()
     end
     local function ResetTimeStop()
         local now = RunSession.GetElapsed()
-        for u in pairs(run.timeStopUnits) do
+        for u in pairs(run.timeStop.units) do
             if run.units[u] then ReleaseUnitTime(u, run.units[u], now) end
         end
-        run.timeStopUntil, run.timeStopBossUntil = 0, 0
+        run.timeStop.untilTime, run.timeStop.bossUntil = 0, 0
         RefreshTimeStopFilter(true)
         UpdateTimeStop(now, true)
     end
     function SurvivorCombatTime.StopTime()
         if not RunSession.IsRunning() or not Alive(run.hero) then return end
         local now, config = RunSession.GetElapsed(), SurvivorConfig.bonusProps
-        run.timeStopUntil = math.max(run.timeStopUntil, now + config.timeStopDuration)
-        run.timeStopBossUntil = math.max(run.timeStopBossUntil, now + config.timeStopBossDuration)
+        run.timeStop.untilTime = math.max(run.timeStop.untilTime, now + config.timeStopDuration)
+        run.timeStop.bossUntil = math.max(run.timeStop.bossUntil, now + config.timeStopBossDuration)
         for u, record in pairs(run.units) do
-            if Enemy(u) then StopUnitTime(u, record, record.boss and run.timeStopBossUntil or run.timeStopUntil) end
+            if Enemy(u) then StopUnitTime(u, record, record.boss and run.timeStop.bossUntil or run.timeStop.untilTime) end
         end
         UpdateTimeStop(now)
     end

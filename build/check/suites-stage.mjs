@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import {collectSources, terrainInfo, mapInfo, baseMapPath} from '../build.mjs';
 import {openMap} from '../mpq.mjs';
-import {config, metrics, story, suite, uiModules} from './harness.mjs';
+import {config, metrics, stage, story, suite, uiModules} from './harness.mjs';
 import {mocks, stageMocks} from './mocks.mjs';
 suite('dialogue ambience owners share cached ducking, survive stage replacement and retry failed native gain writes', stageMocks,
-    [config,metrics,'src/30_gameplay/SurvivorStage.lua'], String.raw`
+    [config,metrics,stage], String.raw`
 SurvivorStage.Init({minX=-5000,minY=-5000,maxX=5000,maxY=5000});SurvivorStage.Apply(1)
 local first=soundHandles[#soundHandles]
 assert(first.loop and first.volume==18 and first.volumeWrites==1)
@@ -34,7 +34,7 @@ SurvivorStage.Cleanup()
 `);
 
 suite('actual intro, story and stage modules keep ambience ducked until both dialogue owners release it', stageMocks,
-    [config,metrics,'src/30_gameplay/SurvivorStage.lua',story,uiModules], String.raw`
+    [config,metrics,stage,story,uiModules], String.raw`
 SurvivorStage.Init({minX=-5000,minY=-5000,maxX=5000,maxY=5000});SurvivorStage.Apply(1)
 SurvivorUI.Init(UIActions())
 local loop=soundHandles[1];state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',0,0,0);local completed=0
@@ -53,7 +53,7 @@ SurvivorStage.Cleanup()
 `);
 
 suite('actual story scenery survives completion, skip and replay until stage transition or run cleanup', stageMocks,
-    [config,metrics,'src/30_gameplay/SurvivorStage.lua',story,uiModules], String.raw`
+    [config,metrics,stage,story,uiModules], String.raw`
 SurvivorStage.Init({minX=-5000,minY=-5000,maxX=5000,maxY=5000})
 SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',0,0,0);local completed=0
@@ -143,7 +143,7 @@ SurvivorStage.Cleanup()
 `);
 
 suite('five detailed landmarks preserve authored terrain, grounding, effect budget and reversible pathing', stageMocks,
-    [config,metrics,'src/30_gameplay/SurvivorStage.lua'], String.raw`
+    [config,metrics,stage], String.raw`
 for _,fixture in ipairs({
     {arena=bj_mapInitialPlayableArea,world={minX=-16384,minY=-1536,maxX=1024,maxY=16384}},
     {arena={minX=-13568,minY=1536,maxX=-1792,maxY=13312},world={minX=-13824,minY=1280,maxX=-1536,maxY=13568}},
@@ -232,10 +232,10 @@ end
 `);
 
 suite('stage teardown attempts every native restore after failures and permits a fresh arena', stageMocks,
-    [config,metrics,'src/30_gameplay/SurvivorStage.lua'], String.raw`
+    [config,metrics,stage], String.raw`
 local bounds=bj_mapInitialPlayableArea
 SurvivorStage.Init(bounds);SurvivorStage.Apply(3)
-local cells,owned=StageView().cells,StageView().painted
+local cells,owned=StageGeometry().cells,StageView().painted
 local rect,weather=StageRun().rect,StageView().weather
 assert(#cells>1 and #owned>1 and weather,'The fixture owns pathing, terrain and weather')
 local first=cells[1]
@@ -260,18 +260,18 @@ end
 for _,cell in ipairs(owned)do assert(TerrainCell(cell.x,cell.y).tile==cell.tile,'Terrain is restored after a pathing failure')end
 for _,e in ipairs(sceneEffects)do assert(e.destroyed,'Scenery is destroyed after earlier failures')end
 assert(weather.removed,'Weather is released')
-assert(StageRun().rect==nil and #StageView().cells==0,'Ownership is detached even when natives fail')
+assert(StageRun().rect==nil and #StageGeometry().cells==0,'Ownership is detached even when natives fail')
 SurvivorStage.Init(bounds);SurvivorStage.Apply(1);SurvivorStage.Cleanup()
 `);
 suite('stage reachability reuses native samples only within one geometry build and reports transition work', stageMocks,
-    [config,metrics,'src/30_gameplay/SurvivorStage.lua'], String.raw`
+    [config,metrics,stage], String.raw`
 SurvivorMetrics.Enable(true)
 SurvivorStage.Init({minX=-5000,minY=-5000,maxX=5000,maxY=5000})
 SurvivorStage.Apply(1)
 local counters=Internal('metrics','counters')
 assert(counters['stage.calls']==1 and counters['stage.geometry.cells']>0
     and counters['stage.terrain.cells']>0 and counters['stage.scenery.effects']>0)
-local flood=Internal('stage','BuildReachable')
+local flood=Internal('geometry','BuildReachable')
 local original=IsTerrainPathable
 local samples={}
 function IsTerrainPathable(x,y,...)
@@ -279,13 +279,13 @@ function IsTerrainPathable(x,y,...)
     assert(samples[key]==nil,'Overlapping flood margins and edges share each native sample')
     samples[key]=true;return original(x,y,...)
 end
-StageView().reachable={};flood(0,0)
+StageGeometry().reachable={};flood(0,0)
 IsTerrainPathable=original
 local sampleCount=0;for _ in pairs(samples)do sampleCount=sampleCount+1 end
 assert(sampleCount>0)
 print('  cached reachability: '..sampleCount..' unique native samples')
 local function HasNode(x,y)
-    for _,p in ipairs(StageView().reachable)do if p.x==x and p.y==y then return true end end
+    for _,p in ipairs(StageGeometry().reachable)do if p.x==x and p.y==y then return true end end
     return false
 end
 assert(HasNode(128,0))
@@ -319,7 +319,7 @@ function IsTerrainPathable(x,y)
     if blocked[key]~=nil then return blocked[key]end
     return OriginalWalkBlocked(x,y)
 end
-`, [config,metrics,'src/30_gameplay/SurvivorStage.lua'], String.raw`
+`, [config,metrics,stage], String.raw`
 local bounds=ActualArena
 local cx,cy=(bounds.minX+bounds.maxX)/2,(bounds.minY+bounds.maxY)/2
 for dx=-32,32,32 do for dy=-32,32,32 do

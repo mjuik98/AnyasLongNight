@@ -14,48 +14,54 @@ do
         Outside = combat.Outside -- Presentation and expedition state (SurvivorCombat's outside port).
     end
     -- The run table owned by SurvivorCombat (hero, units, bounds, escape/ward/damage log fields).
+    -- run.survival: shadow escape (ready, active until, uses, effect, owned invulnerability),
+    -- the search ward, the damage context and the recent damage log with escapes per stage.
+    function SurvivorCombatHero.NewState()
+        return {escapeReady = true, escapeUntil = 0, escapeUses = 0, escapeEffect = nil, escapeOwnsInvulnerability = false,
+            ward = 0, wardUntil = 0, damageContext = nil, recentDamage = {}, stageEscapeUses = {}}
+    end
     function SurvivorCombatHero.Attach(state) run = state end
 
     -- Enemy hazards name the damage they deal; the damage event reads it for the log.
     function SurvivorCombatHero.HurtHero(source, amount, name, hint)
-        local previous = run.damageContext
-        run.damageContext = {name = name, hint = hint}
+        local previous = run.survival.damageContext
+        run.survival.damageContext = {name = name, hint = hint}
         local ok, message = pcall(UnitDamageTarget, source, run.hero, amount, false, false, ATTACK_TYPE_NORMAL, DAMAGE_TYPE_NORMAL, WEAPON_TYPE_WHOKNOWS)
-        run.damageContext = previous
+        run.survival.damageContext = previous
         if not ok then error(message) end
     end
     function SurvivorCombatHero.WardStatus()
-        return RunSession.GetElapsed() < run.wardUntil and run.ward or 0, math.max(0, run.wardUntil - RunSession.GetElapsed())
+        return RunSession.GetElapsed() < run.survival.wardUntil and run.survival.ward or 0, math.max(0, run.survival.wardUntil - RunSession.GetElapsed())
     end
     function SurvivorCombatHero.GrantSearchRecovery()
         local config = SurvivorConfig.searchRecovery
         local maximum, before = BlzGetUnitMaxHP(run.hero), GetWidgetLife(run.hero)
         local heal = math.min(maximum * config.fraction, math.max(0, maximum - before))
         SetWidgetLife(run.hero, before + heal)
-        run.ward = maximum * config.fraction - heal
-        run.wardUntil = run.ward > 0 and RunSession.GetElapsed() + config.wardDuration or 0
+        run.survival.ward = maximum * config.fraction - heal
+        run.survival.wardUntil = run.survival.ward > 0 and RunSession.GetElapsed() + config.wardDuration or 0
         return string.format("생명력 %.0f 회복", heal)
-            .. (run.ward > 0 and string.format(" / 초과분 보호막 %.0f (%d초)", run.ward, config.wardDuration) or "")
+            .. (run.survival.ward > 0 and string.format(" / 초과분 보호막 %.0f (%d초)", run.survival.ward, config.wardDuration) or "")
     end
-    function SurvivorCombatHero.StageEscapeUses(index) return run.stageEscapeUses[index] or 0 end
+    function SurvivorCombatHero.StageEscapeUses(index) return run.survival.stageEscapeUses[index] or 0 end
     function SurvivorCombatHero.DamageHistory()
         local lines, now = {}, RunSession.GetElapsed()
-        for _, entry in ipairs(run.recentDamage) do
+        for _, entry in ipairs(run.survival.recentDamage) do
             if now - entry.time <= SurvivorConfig.damageHistory.window then
                 lines[#lines + 1] = string.format("%.1f초 전 · %s · %s", now - entry.time, entry.name,
                     entry.escaped and "그림자 탈출" or string.format("피해 %.0f", entry.damage))
             end
         end
-        local last = run.recentDamage[#run.recentDamage]
+        local last = run.survival.recentDamage[#run.survival.recentDamage]
         return table.concat(lines, "\n"), last and last.hint or "위험 표식 바깥으로 이동하고 장비·성장 구성을 점검하세요."
     end
     function SurvivorCombatHero.EscapeStatus()
-        return run.escapeReady, math.max(0, run.escapeUntil - RunSession.GetElapsed()), run.escapeUses
+        return run.survival.escapeReady, math.max(0, run.survival.escapeUntil - RunSession.GetElapsed()), run.survival.escapeUses
     end
     function SurvivorCombatHero.ClearEscape()
-        local effect, release = run.escapeEffect, run.escapeOwnsInvulnerability
-        run.escapeEffect, run.escapeOwnsInvulnerability = nil, false
-        run.escapeUntil = 0
+        local effect, release = run.survival.escapeEffect, run.survival.escapeOwnsInvulnerability
+        run.survival.escapeEffect, run.survival.escapeOwnsInvulnerability = nil, false
+        run.survival.escapeUntil = 0
         local errors = {}
         if release and SurvivorUtil.UnitExists(run.hero) then
             CleanupCall(errors, "escape invulnerability", function() SetUnitInvulnerable(run.hero, false) end)
@@ -123,16 +129,16 @@ do
     -- brief invulnerability. Called inside the damage event, before HP subtraction.
     local function Escape(source, now, entry)
         local hero = run.hero
-        run.escapeReady, run.escapeUntil, run.escapeUses = false, now + SurvivorConfig.escapeDuration, run.escapeUses + 1
+        run.survival.escapeReady, run.survival.escapeUntil, run.survival.escapeUses = false, now + SurvivorConfig.escapeDuration, run.survival.escapeUses + 1
         BlzSetEventDamage(0)
         SetWidgetLife(hero, math.max(GetWidgetLife(hero), BlzGetUnitMaxHP(hero) * SurvivorConfig.escapeLifeFloor))
-        run.escapeOwnsInvulnerability = not BlzIsUnitInvulnerable(hero)
-        if run.escapeOwnsInvulnerability then SetUnitInvulnerable(hero, true) end
+        run.survival.escapeOwnsInvulnerability = not BlzIsUnitInvulnerable(hero)
+        if run.survival.escapeOwnsInvulnerability then SetUnitInvulnerable(hero, true) end
         local moved = EscapeBlink(source)
-        run.escapeEffect = AddSpecialEffectTarget([[Abilities\Spells\Undead\AntiMagicShell\AntiMagicShell.mdl]], hero, "origin")
-        BlzSetSpecialEffectScale(run.escapeEffect, 1.2)
-        BlzSetSpecialEffectColor(run.escapeEffect, 185, 135, 255)
-        run.stageEscapeUses[run.stage] = (run.stageEscapeUses[run.stage] or 0) + 1
+        run.survival.escapeEffect = AddSpecialEffectTarget([[Abilities\Spells\Undead\AntiMagicShell\AntiMagicShell.mdl]], hero, "origin")
+        BlzSetSpecialEffectScale(run.survival.escapeEffect, 1.2)
+        BlzSetSpecialEffectColor(run.survival.escapeEffect, 185, 135, 255)
+        run.survival.stageEscapeUses[run.stage] = (run.survival.stageEscapeUses[run.stage] or 0) + 1
         entry.escaped, entry.damage = true, 0
         -- The escape is already applied; its cue, notice and line are presentation only.
         SurvivorUtil.Present("escape cue", Outside.Cue, "escape")
@@ -149,24 +155,24 @@ do
     function SurvivorCombatHero.OnDamaged(damage)
         -- The damage source and the session clock stay fixed for the whole event.
         local hero, source, now = run.hero, GetEventDamageSource(), RunSession.GetElapsed()
-        if not RunSession.IsRunning() or now < run.escapeUntil then BlzSetEventDamage(0); return end
+        if not RunSession.IsRunning() or now < run.survival.escapeUntil then BlzSetEventDamage(0); return end
         if UnitTimeStopped(source) then BlzSetEventDamage(0); return end
         if Outside.RiskActive() and Enemy(source) then damage = damage * SurvivorConfig.riskChallenge.enemyDamage end
         damage = damage * MeleeGuard(now) -- Bulwark set (1 while inactive).
-        if run.ward > 0 and now < run.wardUntil then
-            local absorbed = math.min(run.ward, damage)
-            run.ward, damage = run.ward - absorbed, damage - absorbed
+        if run.survival.ward > 0 and now < run.survival.wardUntil then
+            local absorbed = math.min(run.survival.ward, damage)
+            run.survival.ward, damage = run.survival.ward - absorbed, damage - absorbed
         end
         local sourceName = source ~= hero and SurvivorUtil.UnitExists(source) and GetUnitName(source) or "환경"
-        local context = run.damageContext
+        local context = run.survival.damageContext
         local entry = {time = now, damage = math.min(damage, GetWidgetLife(hero)),
             name = sourceName .. " / " .. (context and context.name or "일반 공격"),
             hint = context and context.hint or "근접 적에게 포위되지 않도록 넓은 쪽으로 이동하세요."}
-        if run.escapeReady and damage >= GetWidgetLife(hero) - 0.405 then Escape(source, now, entry)
+        if run.survival.escapeReady and damage >= GetWidgetLife(hero) - 0.405 then Escape(source, now, entry)
         else BlzSetEventDamage(damage) end
         if damage > 0 then
-            if #run.recentDamage >= SurvivorConfig.damageHistory.entries then table.remove(run.recentDamage, 1) end
-            run.recentDamage[#run.recentDamage + 1] = entry
+            if #run.survival.recentDamage >= SurvivorConfig.damageHistory.entries then table.remove(run.survival.recentDamage, 1) end
+            run.survival.recentDamage[#run.survival.recentDamage + 1] = entry
             if not entry.escaped then
                 SurvivorUtil.Present("hit vignette", Outside.HitFlash, damage / BlzGetUnitMaxHP(hero))
             end

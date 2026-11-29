@@ -1815,11 +1815,11 @@ assert(#early==0 and #late==0,'Nothing fires before its interval')
 early,late=SurvivorCombat.TickWeapons(.03)
 assert(Joined(early)=='meteor,orbitblade' and Joined(late)=='firebolt,flamefield',
     'Unexpected phases '..Joined(early)..' / '..Joined(late))
-local clocks=CombatRun().weaponClocks
+local clocks=CombatRun().casts.clocks
 assert(math.abs(clocks.flamefield-.01)<1e-9 and clocks.firebolt==0 and clocks.meteor==0 and clocks.blizzard==0,
     'Zones carry overshoot; other weapons restart and unowned weapons stay idle')
 SurvivorCombat.TickWeapons(.02);assert(clocks.firebolt>0)
-SurvivorCombat.BeginStage(2,now);assert(next(CombatRun().weaponClocks)==nil,'A new stage restarts every weapon clock')
+SurvivorCombat.BeginStage(2,now);assert(next(CombatRun().casts.clocks)==nil,'A new stage restarts every weapon clock')
 SurvivorCombat.Cleanup()
 `);
 
@@ -1830,7 +1830,6 @@ TrackPeriodic()
 function ALICE_Resume()halted=false;resumeCount=(resumeCount or 0)+1 end
 function FogMaskEnable()end
 function FogEnable()end
-function IsTerrainPathable()return false end
 function GetRandomInt(a,b)return a end
 function GetRandomReal(a,b)return a end
 function BlzSetHeroProperName(unit,name)unit.properName=name end

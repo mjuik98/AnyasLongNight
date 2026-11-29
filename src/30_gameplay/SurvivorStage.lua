@@ -1,7 +1,10 @@
 -- Stage presentation owns reversible terrain/path patches, scenery, weather, sound and rectangle.
--- Tile IDs are also registered in the packaged war3map.w3e palette.
+-- Tile IDs are also registered in the packaged war3map.w3e palette. The blocked walls, the
+-- reachable grid and the point queries live in SurvivorStageGeometry; this module builds
+-- and clears them with its presentation and answers the same queries for its callers.
 SurvivorStage = {}
 do
+    local Geometry = SurvivorStageGeometry
     -- Stage content (names, texts, tiles, ambience, unit models) lives in SurvivorStageData.
     local themes = SurvivorStageData.stages
     for i, theme in ipairs(themes) do
@@ -13,14 +16,13 @@ do
     local function NewRun()
         return {rect = nil, arena = nil, paintBounds = nil, dialogueAudioOwners = {}}
     end
-    -- Everything the applied stage owns: scenery, weather and ambience, the terrain cells
-    -- it repainted and the pathing cells it blocked. ClearPresentation swaps in a fresh
-    -- NewPresentation() (the current view) before restoring any of them natively.
+    -- Everything the applied stage shows: scenery, weather and ambience and the terrain
+    -- cells it repainted (its geometry: SurvivorStageGeometry). ClearPresentation swaps in a
+    -- fresh NewPresentation() (the current view) before restoring any of them natively.
     local function NewPresentation()
         return {
             effects = {}, sceneProps = {}, currentTheme = nil, weather = nil, sound = nil, soundVolume = nil,
             painted = {}, paintedCells = {},
-            cells = {}, walls = {}, reachable = {}, lava = {},
         }
     end
     local run, view = NewRun(), NewPresentation()
@@ -38,18 +40,7 @@ do
         RefreshAmbienceVolume()
     end
     -- Teardown attempts every native restore; a failed item is skipped, never replayed.
-    local function AttemptEach(errors, label, list, action)
-        local index = 1
-        while index <= #list do
-            RunSession.Attempt(errors, label, function()
-                while index <= #list do
-                    local item = list[index]
-                    index = index + 1
-                    action(item)
-                end
-            end)
-        end
-    end
+    local AttemptEach = RunSession.AttemptEach
     -- Every stage-specific model, tile and layout comes from SurvivorStageData.stages[index].dressing;
     -- the index itself only seeds the deterministic variation.
     local footprint = SurvivorStageData.models.footprint
@@ -68,12 +59,7 @@ do
         local cx, cy = (run.arena.minX + run.arena.maxX) / 2, (run.arena.minY + run.arena.maxY) / 2
         return (x - cx)^2 + (y - cy)^2 < 420^2
     end
-    local function OnOwnedWall(x, y)
-        for _, wall in ipairs(view.walls) do
-            if x >= wall.x1 and x <= wall.x2 and y >= wall.y1 and y <= wall.y2 then return true end
-        end
-        return false
-    end
+    local OnOwnedWall = Geometry.OnOwnedWall
     local function Terrain(index, x, y, tile, blighted, background)
         -- Own a single terrain cell, including its authored variation and blight.
         -- Background texture includes blocked ground; height, water, cliffs and pathing stay authored.
@@ -175,7 +161,7 @@ do
         local visited = {}
         for _, point in ipairs(targets) do
             local node
-            for _, candidate in ipairs(view.reachable) do
+            for _, candidate in ipairs(Geometry.Reachable()) do
                 if candidate.x == point.x and candidate.y == point.y then node = candidate; break end
             end
             while node do
@@ -195,7 +181,7 @@ do
         -- The dominant silhouette occupies an already blocked wall. It cannot create
         -- invisible new obstacles or narrow the routes used by search objectives.
         local landmark = Dressing(index).landmark
-        local wall = view.walls[1]
+        local wall = Geometry.Walls()[1]
         local x, y = (wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2
         local function LandmarkProp(model, px, py, scale, angle, tint) return Prop(index, model, px, py, scale, angle, tint) end
         local vertical = wall.y2 - wall.y1 > wall.x2 - wall.x1
@@ -275,161 +261,35 @@ do
         end
         -- The outer map already has the editor's town, trees and cliffs. Keep those silhouettes.
     end
-    -- Only cells owned by this stage are changed. Restore their original pathing on exit.
-    local function ClearGeometry(errors, restore)
-        AttemptEach(errors, "stage pathing", restore, function(cell)
-            SetTerrainPathable(cell.x, cell.y, PATHING_TYPE_WALKABILITY, cell.walkable)
-        end)
-    end
-    function SurvivorStage.LineClear(ax, ay, bx, by)
-        for _, wall in ipairs(view.walls) do
-            local low, high = 0, 1
-            for axis = 1, 2 do
-                local origin, delta = axis == 1 and ax or ay, axis == 1 and bx - ax or by - ay
-                local lo, hi = axis == 1 and wall.x1 or wall.y1, axis == 1 and wall.x2 or wall.y2
-                if math.abs(delta) < 0.001 then
-                    if origin < lo or origin > hi then low = 2; break end
-                else
-                    local a, b = (lo - origin) / delta, (hi - origin) / delta
-                    if a > b then a, b = b, a end
-                    low, high = math.max(low, a), math.min(high, b)
-                end
-            end
-            if low <= high then return false end
-        end
-        return true
-    end
-    local function BuildReachable(cx, cy)
-        local queue, visited, head = {{x = cx, y = cy, ix = 0, iy = 0}}, {["0:0"] = true}, 1
-        -- Geometry is fixed throughout this synchronous flood. Share overlapping
-        -- margin/edge reads only within this build, before any later pathing edits.
-        local pathing, reads = {}, 0
-        local offsets = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
-        local margins = {{0, 0}, {32, 0}, {-32, 0}, {0, 32}, {0, -32}}
-        local function Blocked(x, y)
-            local column = pathing[x]
-            if not column then column = {}; pathing[x] = column end
-            if column[y] == nil then
-                column[y] = IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY)
-                reads = reads + 1
-            end
-            return column[y]
-        end
-        while head <= #queue do
-            local p = queue[head]; head = head + 1
-            view.reachable[#view.reachable + 1] = p
-            for _, offset in ipairs(offsets) do
-                local ix, iy = p.ix + offset[1], p.iy + offset[2]
-                local key, x, y = ix .. ":" .. iy, cx + ix * 128, cy + iy * 128
-                if not visited[key] and math.abs(ix) <= 12 and math.abs(iy) <= 12 then
-                    local valid = x > run.arena.minX + 96 and x < run.arena.maxX - 96 and y > run.arena.minY + 96 and y < run.arena.maxY - 96
-                    -- A hero-sized margin at the node plus a continuous walkable edge.
-                    for _, d in ipairs(margins) do
-                        if not valid then break end
-                        if Blocked(x + d[1], y + d[2]) then valid = false end
-                    end
-                    for i = 1, 4 do
-                        if not valid then break end
-                        if Blocked(p.x + (x - p.x) * i / 4, p.y + (y - p.y) * i / 4) then valid = false end
-                    end
-                    if valid then visited[key] = true; queue[#queue + 1] = {x = x, y = y, ix = ix, iy = iy, parent = p} end
-                end
-            end
-        end
-        SurvivorMetrics.Count("stage.reachability.pathingReads", reads)
-        SurvivorMetrics.Count("stage.reachability.nodes", #view.reachable)
-    end
-    function SurvivorStage.FindPoint(angle, distance, avoid)
-        if not run.arena then return nil end
-        local cx, cy = (run.arena.minX + run.arena.maxX) / 2, (run.arena.minY + run.arena.maxY) / 2
-        local tx, ty, best, score = cx + math.cos(angle) * distance, cy + math.sin(angle) * distance, nil, math.huge
-        for _, p in ipairs(view.reachable) do
-            local valid = (p.x - cx)^2 + (p.y - cy)^2 >= 400^2
-            for _, q in ipairs(avoid or {}) do if (p.x - q.x)^2 + (p.y - q.y)^2 < 320^2 then valid = false end end
-            local value = (p.x - tx)^2 + (p.y - ty)^2
-            if valid and value < score then best, score = p, value end
-        end
-        return best and {x = best.x, y = best.y} or nil
-    end
-    function SurvivorStage.LavaPoints() return view.lava end
-    function SurvivorStage.LandmarkApproach(avoid)
-        if not run.arena or not view.walls[1] then return nil end
-        local wall = view.walls[1]
-        local cx, cy = (run.arena.minX + run.arena.maxX) / 2, (run.arena.minY + run.arena.maxY) / 2
-        local vertical = wall.y2 - wall.y1 > wall.x2 - wall.x1
-        local x = vertical and wall.x2 + 192 or (wall.x1 + wall.x2) / 2
-        local y = vertical and (wall.y1 + wall.y2) / 2 or wall.y1 - 192
-        return SurvivorStage.FindPoint(Atan2(y - cy, x - cx), math.sqrt((x - cx)^2 + (y - cy)^2), avoid)
-    end
-    -- The one expedition route layout (encounters[index].search); the expedition and
-    -- the stage paths both read it. Without explicit angles/distance, points spiral
-    -- outward from the stage's own quadrant.
-    function SurvivorStage.SearchPoints(index)
-        local points, encounter = {}, SurvivorConfig.encounters[index]
-        local search = encounter and encounter.search
-        if not search then return points end
-        for i = 1, search.count do
-            local angle = search.angles and search.angles[i]
-                or math.pi / 4 + (index - 1) * math.pi / 2 + (i - 1) * 0.85
-            local point = search.mode == "study" and SurvivorStage.LandmarkApproach(points)
-                or SurvivorStage.FindPoint(angle, search.distance or 650 + (i - 1) * 200, points)
-            if point then points[#points + 1] = point end
-        end
-        return points
-    end
-    function SurvivorStage.ScenePoint()
-        local point = SurvivorStage.LandmarkApproach()
-        if not point or not run.arena then return nil end
-        -- Leave space for the two actors and the final departure shot, even on a small arena.
-        local margin = math.min(900, (run.arena.maxX - run.arena.minX) / 3, (run.arena.maxY - run.arena.minY) / 3)
-        return {x = math.max(run.arena.minX + margin, math.min(run.arena.maxX - margin, point.x)),
-            y = math.max(run.arena.minY + margin, math.min(run.arena.maxY - margin, point.y))}
-    end
-    local function BuildGeometry(index, cx, cy)
-        local scale = math.min(1, (run.arena.maxX - run.arena.minX - 384) / 2600, (run.arena.maxY - run.arena.minY - 384) / 2600)
-        local seen = {}
-        for _, box in ipairs(Dressing(index).walls) do
-            local x1, y1 = math.floor((cx + box[1] * scale) / 32) * 32, math.floor((cy + box[2] * scale) / 32) * 32
-            local x2, y2 = math.ceil((cx + box[3] * scale) / 32) * 32, math.ceil((cy + box[4] * scale) / 32) * 32
-            view.walls[#view.walls + 1] = {x1 = x1, y1 = y1, x2 = x2, y2 = y2}
-            for x = x1 + 16, x2 - 16, 32 do
-                for y = y1 + 16, y2 - 16, 32 do
-                    local key = x .. ":" .. y
-                    if not seen[key] then
-                        seen[key] = true
-                        view.cells[#view.cells + 1] = {x = x, y = y, walkable = not IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY)}
-                        SetTerrainPathable(x, y, PATHING_TYPE_WALKABILITY, false)
-                    end
-                end
-            end
-            -- Mixed silhouettes stay inside the existing blocked footprints.
+    -- The geometry queries every gameplay module asks through this module.
+    SurvivorStage.LineClear, SurvivorStage.FindPoint = Geometry.LineClear, Geometry.FindPoint
+    SurvivorStage.LavaPoints, SurvivorStage.LandmarkApproach = Geometry.LavaPoints, Geometry.LandmarkApproach
+    SurvivorStage.SearchPoints, SurvivorStage.ScenePoint = Geometry.SearchPoints, Geometry.ScenePoint
+    -- Mixed silhouettes stay inside the blocked wall footprints; the landmark's own wall
+    -- (the first) leaves its middle free for the landmark.
+    local function DressWalls(index, walls)
+        for wallIndex, wall in ipairs(walls) do
+            local x1, y1, x2, y2 = wall.x1, wall.y1, wall.x2, wall.y2
             local length, vertical = math.max(x2 - x1, y2 - y1), y2 - y1 > x2 - x1
             local count = math.max(2, math.ceil(length / 150))
             for i = 1, count do
-                local seed = index * 100 + #view.walls * 11 + i
+                local seed = index * 100 + wallIndex * 11 + i
                 local x, y = (x1 + x2) / 2, (y1 + y2) / 2
                 if vertical then y = y1 + (y2 - y1) * (i - 0.5) / count
                 else x = x1 + (x2 - x1) * (i - 0.5) / count end
-                if #view.walls ~= 1 or math.abs(i - (count + 1) / 2) > 1 then
+                if wallIndex ~= 1 or math.abs(i - (count + 1) / 2) > 1 then
                     Decorate(index, x + (Variation(seed, 1) - 0.5) * 28, y + (Variation(seed, 2) - 0.5) * 28,
                         0.65 + Variation(seed, 3) * 0.25, seed, true)
                 end
             end
         end
-        -- The stage's lava bursts (encounters[index].lava) scale with the arena like its walls.
-        local lava = SurvivorConfig.encounters[index].lava
-        for _, point in ipairs(lava and lava.points or {}) do
-            view.lava[#view.lava + 1] = {x = cx + point.x * scale, y = cy + point.y * scale, radius = point.radius * scale}
-        end
-        BuildReachable(cx, cy)
-        assert(#view.reachable >= 40, "Stage paths must connect to the starting clearing")
     end
     function SurvivorStage.Get(index) return assert(themes[index], "Invalid stage theme") end
     -- Releases ownership before each native call and records failures in errors.
     local function ClearPresentation(errors)
         local old = view
         view = NewPresentation()
-        ClearGeometry(errors, old.cells)
+        Geometry.Clear(errors)
         RestoreTerrain(errors, old.painted)
         AttemptEach(errors, "stage effect", old.effects, DestroyEffect)
         local oldWeather, oldSound = old.weather, old.sound
@@ -446,6 +306,7 @@ do
         local errors = {}
         local oldRect = run.rect
         run = NewRun()
+        Geometry.SetArena(nil)
         RunSession.Attempt(errors, "ambience volume", RefreshAmbienceVolume)
         ClearPresentation(errors)
         if oldRect then RunSession.Attempt(errors, "stage rect", function() RemoveRect(oldRect) end) end
@@ -456,6 +317,7 @@ do
         -- first. Re-cleaning a released stage would only repeat its ambience refresh.
         if run.rect ~= nil then SurvivorStage.Cleanup() end
         run.arena = bounds
+        Geometry.SetArena(bounds)
         -- GetWorldBounds returns a new rectangle. Snapshot and release it immediately.
         local world = GetWorldBounds()
         run.paintBounds = {minX = math.max(bounds.minX - 1024, GetRectMinX(world) + 64),
@@ -477,8 +339,7 @@ do
         view.currentTheme = index
         local cx, cy = (run.arena.minX + run.arena.maxX) / 2, (run.arena.minY + run.arena.maxY) / 2
         phase = SurvivorMetrics.Begin()
-        BuildGeometry(index, cx, cy)
-        SurvivorMetrics.Count("stage.geometry.cells", #view.cells)
+        DressWalls(index, Geometry.Build(index, Dressing(index).walls, cx, cy))
         SurvivorMetrics.End("stage.geometry", phase)
         phase = SurvivorMetrics.Begin()
         PaintTerrain(index, cx, cy)

@@ -1,7 +1,7 @@
 -- Import at map script scope, before main() runs. TotalInitialization starts us.
 -- Prototype: one human player, movement by right-click, autonomous Lua attacks.
 -- The run lifecycle: start, gameplay step, stage transitions and finish. Setup choices
--- live in SurvivorSetup, level rewards in SurvivorProgression, the stage's encounter
+-- live in SurvivorSetup, level and supply rewards in SurvivorProgression, the stage's encounter
 -- schedule in SurvivorStagePacing, chat commands in SurvivorDebugCommands.
 AnyasLongNight = {}
 do
@@ -31,6 +31,13 @@ do
         ResetStageClocks(state)
         return state
     end
+    -- Configuration the lifecycle relies on, checked once at load rather than on every start.
+    for index = 1, SurvivorConfig.stages do
+        local timing = SurvivorConfig.StageTiming(index)
+        assert(timing.bossStart > 0 and timing.bossStart < timing.duration, "Boss must spawn before the stage deadline")
+    end
+    assert(type(SurvivorConfig.rerollsPerRun) == "number" and SurvivorConfig.rerollsPerRun >= 0
+        and SurvivorConfig.rerollsPerRun < math.huge and SurvivorConfig.rerollsPerRun % 1 == 0, "Invalid reroll limit")
     local run = NewRun()
     local Pacing = SurvivorStagePacing
     -- The modules that keep their fields on the run table read and write it in place.
@@ -122,42 +129,6 @@ do
         TeardownSubsystems(errors, false)
         run.hero, run.build, run.stats, run.offers = nil, nil, nil, nil
         run.rewardLevel, run.rerollsRemaining = nil, 0
-    end
-    -- Each supply pickup kind (SurvivorConfig.bonusProps.drops) applies its effect and
-    -- returns the notice to show.
-    local bonusEffects = {
-        recovery = function(config)
-            local maximum, before = BlzGetUnitMaxHP(run.hero), GetWidgetLife(run.hero)
-            local after = math.min(maximum, before + maximum * config.healFraction)
-            SetWidgetLife(run.hero, after)
-            return "|cff88ff99회복의 룬 · 생명력 +" .. math.floor(after - before) .. "|r"
-        end,
-        experienceProp = function(config)
-            local amount = math.floor(config.experience * SurvivorConfig.stageXP[run.stage])
-            SurvivorProgression.AwardXP(amount)
-            return "|cffbbaaff경험치의 서 · 경험치 +" .. amount .. "|r"
-        end,
-        purge = function()
-            return "|cffffcc88소멸의 룬 · 주변 적 " .. SurvivorCombat.PurgeNearby() .. " 처치|r"
-        end,
-        timeStop = function(config)
-            SurvivorCombat.StopTime()
-            return string.format("|cff88ddff정지의 룬 · 적과 적 투사체 %g초 정지|r", config.timeStopDuration)
-        end,
-    }
-    for _, drop in ipairs(SurvivorConfig.bonusProps.drops) do
-        assert(bonusEffects[drop.kind], "Supply drop needs an effect " .. drop.kind)
-    end
-    local function BonusReward(kind)
-        local ok, message = pcall(function()
-            if not RunSession.IsRunning() or not SurvivorUtil.UnitLive(run.hero) then return end
-            local effect = bonusEffects[kind]
-            if not effect then return end
-            local notice = effect(SurvivorConfig.bonusProps)
-            SurvivorUtil.Present("bonus notice", SurvivorUI.Notify, notice)
-        end)
-        -- Purge kills run inside this pickup event; teardown waits for the session callback.
-        if not ok then RunSession.RequestFail(message) end
     end
     local function Finish(reason)
         EndTransition()
@@ -328,6 +299,19 @@ do
                 end, CanStart)
         end, hero)
     end
+    -- The one subsystem list that moves a live run to the next stage, in order. The run's
+    -- first stage is entered by Start instead, around the hero's creation: Stage.Init/Apply(1)
+    -- before it, Expedition.BeginStage(1) after it; combat, equipment and the loadout start
+    -- on stage 1 from their Init.
+    local function EnterStageSubsystems(index, started)
+        SurvivorEquipment.SetStage(index)
+        SurvivorEquipment.Reconcile()
+        SurvivorNativeLoadout.Refresh()
+        SurvivorCombat.BeginStage(index, started)
+        SurvivorStage.Apply(index)
+        SurvivorExpedition.BeginStage(run.hero, index, started, ExpeditionReward, expeditionCombat)
+        SurvivorEquipment.CarryGroundToStage()
+    end
     function AnyasLongNight.NextStage()
         if not RunSession.CanAct("STAGE_CLEAR") or run.transition ~= "result" or run.stage >= SurvivorConfig.stages then return false end
         local ticket = BeginTransition("intro")
@@ -335,17 +319,59 @@ do
         -- Commit the stage number only after every subsystem accepted it: a failure
         -- here reports the cleared stage, not an empty record for the next one.
         local nextStage, started = run.stage + 1, RunSession.GetElapsed()
-        SurvivorEquipment.SetStage(nextStage)
-        SurvivorEquipment.Reconcile()
-        SurvivorNativeLoadout.Refresh()
-        SurvivorCombat.BeginStage(nextStage, started)
-        SurvivorStage.Apply(nextStage)
-        SurvivorExpedition.BeginStage(run.hero, nextStage, started, ExpeditionReward, expeditionCombat)
-        SurvivorEquipment.CarryGroundToStage()
+        EnterStageSubsystems(nextStage, started)
         run.stage, run.stageStarted, run.stageStartKills = nextStage, started, run.kills
         ResetStageClocks(run)
         ShowStageIntroduction(ticket)
         return true
+    end
+    -- The playable arena inside the map's initial area; its centre must be walkable.
+    local function Arena()
+        local rect = bj_mapInitialPlayableArea -- Borrowed rect: never destroy it.
+        local arena = {minX = GetRectMinX(rect) + 128, maxX = GetRectMaxX(rect) - 128,
+            minY = GetRectMinY(rect) + 128, maxY = GetRectMaxY(rect) - 128}
+        assert(arena.maxX - arena.minX > 2000 and arena.maxY - arena.minY > 2000,
+            "Use a flat map of at least 64 x 64 terrain tiles")
+        local x, y = (arena.minX + arena.maxX) / 2, (arena.minY + arena.maxY) / 2
+        assert(not IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY), "Map center must be walkable")
+        return arena, x, y
+    end
+    -- A kill reported by combat: count it, then grant its rewards while the run is live.
+    local function OnKill(dead, elite, isBoss)
+        local ok, message = pcall(function()
+            run.kills = run.kills + 1
+            if isBoss then return end -- Victory is handled by the next gameplay step.
+            -- A kill in the same tick as a pending defeat still counts, without rewards.
+            if not RunSession.IsRunning() then return end
+            SurvivorExpedition.OnKill(dead, isBoss)
+            SurvivorProgression.AwardXP((elite and SurvivorConfig.eliteExperience
+                or SurvivorConfig.enemyExperienceByType[GetUnitTypeId(dead)] or SurvivorConfig.enemyExperience) * SurvivorConfig.stageXP[run.stage])
+            SurvivorEquipment.OnKill(dead, elite)
+        end)
+        -- Kills fire inside weapon hit loops; RunSession tears down after the loop.
+        if not ok then RunSession.RequestFail(message) end
+    end
+    -- The hero's native setup once combat owns it: name, level watch, no native attack or
+    -- skill learning, configured life and movement speed.
+    local function PrepareHero(heroId)
+        BlzSetHeroProperName(run.hero, SurvivorConfig.heroes[heroId].name)
+        SurvivorProgression.Watch(run.hero)
+        BlzUnitDisableAbility(run.hero, FourCC("Aatk"), true, true)
+        BlzUnitDisableAbility(run.hero, FourCC("AHer"), true, true)
+        BlzSetUnitMaxHP(run.hero, SurvivorConfig.heroLife)
+        SetWidgetLife(run.hero, SurvivorConfig.heroLife)
+        SetUnitMoveSpeed(run.hero, run.stats.moveSpeed)
+    end
+    -- The session's pause hooks: every pause reason freezes combat and the expedition.
+    local function PauseRun(reason)
+        SurvivorCombat.SetPaused(true, reason)
+        SurvivorExpedition.SetPaused(true)
+        SurvivorUI.UpdateExpedition()
+    end
+    local function ResumeRun()
+        SurvivorCombat.SetPaused(false)
+        SurvivorExpedition.SetPaused(false)
+        SurvivorUI.UpdateExpedition()
     end
     local function Start(startingWeapon, startingTrinket)
         EndTransition()
@@ -363,53 +389,21 @@ do
         run = NewRun()
         AttachRun()
         SurvivorUI.BeginRun()
-        local rect = bj_mapInitialPlayableArea -- Borrowed rect: never destroy it.
-        local arena = {minX = GetRectMinX(rect) + 128, maxX = GetRectMaxX(rect) - 128,
-            minY = GetRectMinY(rect) + 128, maxY = GetRectMaxY(rect) - 128}
-        assert(arena.maxX - arena.minX > 2000 and arena.maxY - arena.minY > 2000,
-            "Use a flat map of at least 64 x 64 terrain tiles")
-        local x, y = (arena.minX + arena.maxX) / 2, (arena.minY + arena.maxY) / 2
-        assert(not IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY), "Map center must be walkable")
+        local arena, x, y = Arena()
         local heroId, difficulty = SurvivorSetup.Hero(), SurvivorSetup.Difficulty()
         run.build = SurvivorAugments.NewBuild(startingWeapon, startingTrinket, heroId)
-        for index = 1, SurvivorConfig.stages do
-            local timing = SurvivorConfig.StageTiming(index)
-            assert(timing.bossStart > 0 and timing.bossStart < timing.duration,
-                "Boss must spawn before the stage deadline")
-        end
         run.stats, run.offers = run.build.stats, nil
         SurvivorStage.Init(arena)
         SurvivorStage.Apply(1)
-        assert(type(SurvivorConfig.rerollsPerRun) == "number" and SurvivorConfig.rerollsPerRun >= 0
-            and SurvivorConfig.rerollsPerRun < math.huge and SurvivorConfig.rerollsPerRun % 1 == 0, "Invalid reroll limit")
         run.rerollsRemaining = SurvivorConfig.rerollsPerRun
         run.hero = CreateUnit(SurvivorUtil.Owner(), SurvivorConfig.heroes[heroId].unitId, x, y, 270)
         assert(run.hero ~= nil, "Hero object ID is missing")
         -- Combat takes ownership immediately, including during partial startup failure.
-        SurvivorCombat.Init(run.hero, run.stats, arena, function(dead, elite, isBoss)
-            local ok, message = pcall(function()
-                run.kills = run.kills + 1
-                if isBoss then return end -- Victory is handled by the next gameplay step.
-                -- A kill in the same tick as a pending defeat still counts, without rewards.
-                if not RunSession.IsRunning() then return end
-                SurvivorExpedition.OnKill(dead, isBoss)
-                SurvivorProgression.AwardXP((elite and SurvivorConfig.eliteExperience
-                    or SurvivorConfig.enemyExperienceByType[GetUnitTypeId(dead)] or SurvivorConfig.enemyExperience) * SurvivorConfig.stageXP[run.stage])
-                SurvivorEquipment.OnKill(dead, elite)
-            end)
-            -- Kills fire inside weapon hit loops; RunSession tears down after the loop.
-            if not ok then RunSession.RequestFail(message) end
-        end, function()
+        SurvivorCombat.Init(run.hero, run.stats, arena, OnKill, function()
             -- Defer teardown: the death can fire inside a weapon or enemy callback.
             RunSession.RequestFinish("defeated")
-        end, difficulty, BonusReward)
-        BlzSetHeroProperName(run.hero, SurvivorConfig.heroes[heroId].name)
-        SurvivorProgression.Watch(run.hero)
-        BlzUnitDisableAbility(run.hero, FourCC("Aatk"), true, true)
-        BlzUnitDisableAbility(run.hero, FourCC("AHer"), true, true)
-        BlzSetUnitMaxHP(run.hero, SurvivorConfig.heroLife)
-        SetWidgetLife(run.hero, SurvivorConfig.heroLife)
-        SetUnitMoveSpeed(run.hero, run.stats.moveSpeed)
+        end, difficulty, SurvivorProgression.SupplyReward)
+        PrepareHero(heroId)
         -- Listener order: Combat.Init above created the supply pickup trigger first,
         -- so EVENT_PLAYER_UNIT_PICKUP_ITEM reaches Combat (bonus items) before
         -- Equipment (catalog gear). Their item sets are disjoint; keep them so.
@@ -417,19 +411,7 @@ do
         SetWidgetLife(run.hero, BlzGetUnitMaxHP(run.hero)) -- Start at full HP, including the chosen vitality trinket.
         SurvivorNativeLoadout.Init(run.hero, run.build)
         SurvivorExpedition.BeginStage(run.hero, 1, 0, ExpeditionReward, expeditionCombat)
-        assert(RunSession.Start(Step, {
-            pause = function(reason)
-                SurvivorCombat.SetPaused(true, reason)
-                SurvivorExpedition.SetPaused(true)
-                SurvivorUI.UpdateExpedition()
-            end,
-            resume = function()
-                SurvivorCombat.SetPaused(false)
-                SurvivorExpedition.SetPaused(false)
-                SurvivorUI.UpdateExpedition()
-            end,
-            finish = Finish,
-        }), "Could not start run")
+        assert(RunSession.Start(Step, {pause = PauseRun, resume = ResumeRun, finish = Finish}), "Could not start run")
         SurvivorCombat.TrackWeapons(run.build.weapons)
         RefreshDamageBoard()
         SurvivorInventoryPause.Init()

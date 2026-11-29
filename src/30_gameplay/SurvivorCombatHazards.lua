@@ -9,6 +9,7 @@ do
     local run = nil
     local Alive = SurvivorUtil.UnitLive
     local Height = SurvivorUtil.TerrainZ
+    local ActorStep = SurvivorUtil.ActorStep
     local Enemy, HostileStopped, SetUnitPause, UnitTime, ImpactPoint, FaceMissile, HurtHero
     local CreateObject, DestroyObject, TrackHostile, ZoneLifetime, WarningStrip, SegmentDistanceSquared, MoveEnemy, SpawnEnemy
     local Stage, Boss, BossDefeated, Bounds, EnemyCount, ExtendWarning, Outside
@@ -26,9 +27,7 @@ do
     end
     -- The current run table (SurvivorCombat's NewRun): hero, unit records, owned objects, difficulty.
     function SurvivorCombatHazards.Attach(state) run = state end
-    local function MoveEnemyMissile(missile)
-        local dt = ALICE_Config.MIN_INTERVAL
-        if not RunSession.IsRunning() or missile.cleaned then return dt end
+    local MoveEnemyMissile = ActorStep(function(missile, dt)
         if not Alive(run.hero) or not Enemy(missile.source) then ALICE_Kill(missile); return dt end
         if HostileStopped(missile) then return dt end
         missile.life = missile.life - dt
@@ -50,7 +49,7 @@ do
         missile.x, missile.y, missile.z = missile.x + dx, missile.y + dy, missile.z + dz
         BlzSetSpecialEffectPosition(missile.visual, missile.x, missile.y, missile.z)
         return dt
-    end
+    end)
     local function FireEnemyMissile(source, profile)
         local x, y, z = ImpactPoint(source)
         local tx, ty, tz = ImpactPoint(run.hero)
@@ -67,9 +66,7 @@ do
         FaceMissile(missile, dx, dy, dz)
         SetUnitAnimation(source, "attack")
     end
-    local function ResolveBossBlast(blast)
-        local dt = ALICE_Config.MIN_INTERVAL
-        if not RunSession.IsRunning() or blast.cleaned then return dt end
+    local ResolveBossBlast = ActorStep(function(blast, dt)
         if (not blast.environment and not Enemy(blast.source)) or not Alive(run.hero) then ALICE_Kill(blast); return dt end
         if HostileStopped(blast) then return dt end
         blast.life = blast.life - dt
@@ -93,7 +90,7 @@ do
             HurtHero(source, damage, blast.environment and text.lavaName or text.name, text.hint)
         end
         return dt
-    end
+    end)
     local function WarnBossBlast(x, y, radius, delay, environment)
         local stage = Stage()
         ExtendWarning(RunSession.GetElapsed() + delay)
@@ -156,9 +153,7 @@ do
             end
         end
     end
-    local function StepRushWarning(warning)
-        local dt = ALICE_Config.MIN_INTERVAL
-        if not RunSession.IsRunning() or warning.cleaned then return dt end
+    local StepRushWarning = ActorStep(function(warning, dt)
         if not Alive(run.hero) then ALICE_Kill(warning); return dt end
         if HostileStopped(warning) then return dt end
         warning.life = warning.life - dt
@@ -173,7 +168,7 @@ do
         ALICE_Kill(warning)
         SpawnRush(warning)
         return dt
-    end
+    end)
     -- The lane passes through the hero's position at warning time; the block starts off screen behind it.
     function SurvivorCombatHazards.WarnRush()
         local stage = Stage()
@@ -219,7 +214,7 @@ do
             BlzSetSpecialEffectZ(arrow, Height(px, py) + 5)
         end
         ExtendWarning(RunSession.GetElapsed() + c.warning)
-        Outside.Alert(c.warning + 1, "|cffff7060무리 돌진|r · 붉은 통로 바깥으로 벗어나세요", 55, "rush")
+        Outside.Alert(c.warning + 1, c.alert, 55, "rush")
         Outside.Cue("elite")
         TrackHostile(warning)
         ALICE_Create(warning)
@@ -395,9 +390,7 @@ do
             if hit and Alive(run.hero) then HurtHero(source, damage, s.name, s.hint) end
         end,
     }
-    local function StepSpecial(self)
-        local dt = ALICE_Config.MIN_INTERVAL
-        if not RunSession.IsRunning() or self.cleaned then return dt end
+    local StepSpecial = ActorStep(function(self, dt)
         if not Alive(run.hero) or not Enemy(self.source) then ALICE_Kill(self); return dt end
         if HostileStopped(self) then return dt end
         local sourceRecord = run.units[self.source]
@@ -406,7 +399,7 @@ do
         if self.elapsed < self.delay then return dt end
         specials[self.kind].step(self, GetUnitX(run.hero), GetUnitY(run.hero))
         return dt
-    end
+    end)
     local function StartSpecial(kind, record, source)
         local special = assert(specials[kind], "Unknown boss special " .. tostring(kind))
         local config = SurvivorConfig.bossSpecials
@@ -473,9 +466,7 @@ do
         end
         patterns[pattern](record, x, y, delay)
     end
-    local function PlagueStep(self)
-        local dt = ALICE_Config.MIN_INTERVAL
-        if not RunSession.IsRunning() or self.cleaned then return dt end
+    local PlagueStep = ActorStep(function(self, dt)
         if not Enemy(self.source) or not Alive(run.hero) then ALICE_Kill(self); return dt end
         if HostileStopped(self) then return dt end
         local plague = SurvivorConfig.enemyHazards.plague
@@ -493,7 +484,7 @@ do
             end
         end
         return dt
-    end
+    end)
     local function WarnPlague(source, record)
         local plague = SurvivorConfig.enemyHazards.plague
         local x, y = GetUnitX(run.hero), GetUnitY(run.hero)

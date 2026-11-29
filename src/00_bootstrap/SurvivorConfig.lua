@@ -79,7 +79,10 @@ SurvivorConfig = {
     swarmRush = {firstAt = 50, interval = 50, retry = 5, bossMargin = 15, warning = 2.5,
         rows = 3, columns = 6, spacing = 110, distance = 1500, minDistance = 1100,
         speed = 340, life = 12, hitRadius = 85, damage = 1.5,
-        laneAlpha = 60, finalLaneAlpha = 120, edgeAlpha = 210, brightTime = 0.65, arrowSpacing = 300},
+        laneAlpha = 60, finalLaneAlpha = 120, edgeAlpha = 210, brightTime = 0.65, arrowSpacing = 300,
+        alert = "|cffff7060무리 돌진|r · 붉은 통로 바깥으로 벗어나세요"},
+    -- The combat damage report's title (SurvivorCombat.DamageReport; the result screen highlights it).
+    damageReport = {title = "누적 유효 피해", empty = "누적 유효 피해: 없음"},
     -- Red screen-edge flash on hero damage; strength follows damage / max HP.
     -- Within the cooldown only a heavier hit relights it, so chip damage pulses instead of glowing.
     hitVignette = {texture = [[AnyasLongNightUI\HitVignette.tga]], minAlpha = 90, maxAlpha = 235,
@@ -107,8 +110,11 @@ SurvivorConfig = {
             texture = [[ReplaceableTextures\CameraMasks\White_mask.blp]]},
         drops = {{kind = "recovery", weight = 30}, {kind = "experienceProp", weight = 60},
             {kind = "purge", weight = 5}, {kind = "timeStop", weight = 5}},
-        recovery = {itemId = FourCC("hsHR")}, experienceProp = {itemId = FourCC("hsEX")},
-        purge = {itemId = FourCC("hsPU")}, timeStop = {itemId = FourCC("hsTS")}},
+        -- Each pickup's item and its notice (string.format: healed life, XP, purged enemies, stop seconds).
+        recovery = {itemId = FourCC("hsHR"), notice = "|cff88ff99회복의 룬 · 생명력 +%d|r"},
+        experienceProp = {itemId = FourCC("hsEX"), notice = "|cffbbaaff경험치의 서 · 경험치 +%d|r"},
+        purge = {itemId = FourCC("hsPU"), notice = "|cffffcc88소멸의 룬 · 주변 적 %d 처치|r"},
+        timeStop = {itemId = FourCC("hsTS"), notice = "|cff88ddff정지의 룬 · 적과 적 투사체 %g초 정지|r"}},
     weaponSlots = 6, trinketSlots = 6, growthMaxLevel = 7,
     rerollsPerRun = 3, rerollCapacity = 5, rerollsPerStage = 1,
     excludesPerRun = 3,
@@ -261,6 +267,22 @@ SurvivorConfig = {
     -- Bezier throws: control point height = distance * arc (clamped); flight time grows with distance.
     throw = {arc = 0.35, minHeight = 120, maxHeight = 320, minFlight = 0.55, maxFlight = 0.8, flightRange = 800,
         model = [[Abilities\Spells\Other\AcidBomb\BottleMissile.mdl]]},
+    -- Weapon actor motion and layout shared by the engines (SurvivorCombatWeapons):
+    --   dropHeight   meteors and falling payloads start this high above their landing point
+    --   bladeHeight  blades, slashes and the blade set's cleave fly this high above the ground
+    --   missileSpread side offset between missiles of one volley; shardFan the turn between shards
+    --   catchRadius  a returning blade turns again once this close to the hero
+    --   extraDelay   delay between a cast and each extra attack, which applies extraStatus of the stacks
+    --   residue      the poison residue zone (radius, duration, pulse)
+    --   summon       follow ring (slotTurn, follow, spawn), leash beyond range, retarget interval,
+    --                stop distance, attack animation and the archer's arrow
+    weaponMotion = {
+        dropHeight = 750, bladeHeight = 65, missileSpread = 18, shardFan = 0.17, catchRadius = 25,
+        extraDelay = 0.18, extraStatus = 0.5,
+        residue = {radius = 150, duration = 2, pulse = 0.5},
+        summon = {slotTurn = 0.65, follow = 100, spawn = 80, leash = 350, retarget = 0.25, stop = 16, animation = 0.35,
+            arrow = {life = 3, speed = 850, extraRange = 300, hitRadius = 24, height = 55, scale = 0.65}},
+    },
     -- Every weapon's derived stats live in stats.weapons[id] (SurvivorAugments.Calculate).
     -- One registry entry per firing engine. This table holds the engine's data; at load
     -- SurvivorAugments adds fields(g, id, level, base) (growth formula -> stats.weapons[id])

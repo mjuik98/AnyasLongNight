@@ -32,28 +32,24 @@ do
     }
     -- Everything one run owns lives in this table: Init fills it, Cleanup drops it for a
     -- fresh NewRun(), and BeginStage resets its stage fields. The extracted combat modules
-    -- attach to the same table and keep their own state in it (sets, status), so a new
-    -- field needs no second reset list.
+    -- attach to the same table and keep their own state in one sub-table each, made by
+    -- that module's NewState(), so a new field needs no second reset list.
     local function NewRun()
         return {
             hero = nil, stats = nil, bounds = nil, difficulty = SurvivorConfig.difficulties.normal,
             onKill = nil, onDeath = nil, onBonus = nil,
             damageTrigger = nil, deathTrigger = nil, bonusPickupTrigger = nil, queryGroup = nil,
-            units = {}, objects = {}, hostileObjects = {}, candidatePool = {}, summonCounts = {}, damageTotals = {},
-            -- Stage progress and pause state; weaponClocks[id] = cooldown time since the last cast.
-            stage = 1, stageStarted = 0, enemyCount = 0, boss = nil, bossDefeated = false, eliteSerial = 0, weaponClocks = {},
+            units = {}, objects = {}, hostileObjects = {}, candidatePool = {}, damageTotals = {},
+            -- Stage progress and pause state.
+            stage = 1, stageStarted = 0, enemyCount = 0, boss = nil, bossDefeated = false, eliteSerial = 0,
             frozen = false, inventoryFrozen = false, inventoryVitals = nil, warningUntil = 0, friendlyWarning = false,
-            -- Breakable supplies and their dropped pickups.
-            bonusCount = 0, nextBonusAt = 0, bonusItems = {},
-            -- Time stop: until when enemies/bosses stay stopped and which units sit in it.
-            timeStopUntil = 0, timeStopBossUntil = 0, timeStopUnits = {}, purging = false,
-            -- Hero survival: shadow escape, search ward and the recent damage log.
-            escapeReady = true, escapeUntil = 0, escapeUses = 0, escapeEffect = nil, escapeOwnsInvulnerability = false,
-            ward = 0, wardUntil = 0, damageContext = nil, recentDamage = {}, stageEscapeUses = {},
             -- Hit pipeline flags for nested secondary/tag hits.
-            hitSecondary = false, tagSecondary = false, shatterReady = 0,
-            -- Set counters and cooldowns (SurvivorCombatSets) and the status unit lists (SurvivorCombatStatus).
-            sets = Sets.NewState(), status = Status.NewState(),
+            hitSecondary = false, tagSecondary = false,
+            -- Each extracted module's own state: weapon clocks and summons (casts), breakable
+            -- supplies (supplies), time stop (timeStop), shadow escape, ward and damage log
+            -- (survival), set counters (sets) and status unit lists (status).
+            casts = Weapons.NewState(), supplies = Supplies.NewState(), timeStop = Time.NewState(),
+            survival = Hero.NewState(), sets = Sets.NewState(), status = Status.NewState(),
         }
     end
     local run = NewRun()
@@ -164,6 +160,7 @@ do
         return list
     end
     local Height = SurvivorUtil.TerrainZ
+    local ActorStep = SurvivorUtil.ActorStep
     local function WarningStrip(owner, ax, ay, bx, by, width, color, alpha, elevation)
         local x, y, dx, dy = (ax + bx) / 2, (ay + by) / 2, bx - ax, by - ay
         local effect = AddSpecialEffect(SurvivorConfig.warningPlaneModel, x, y)
@@ -192,7 +189,7 @@ do
     local function DestroyObject(self)
         if self.cleaned then return end
         self.cleaned = true
-        if self.summon then run.summonCounts[self.weapon] = math.max(0, (run.summonCounts[self.weapon] or 0) - 1) end
+        if self.summon then run.casts.summons[self.weapon] = math.max(0, (run.casts.summons[self.weapon] or 0) - 1) end
         run.objects[self] = nil
         run.hostileObjects[self] = nil
         local errors, visual, lightning, markers = {}, self.visual, self.lightning, self.markers
@@ -233,9 +230,7 @@ do
         TrackHostile(object)
         ALICE_Create(object)
     end
-    local function ZoneLifetime(zone)
-        local dt = ALICE_Config.MIN_INTERVAL
-        if not RunSession.IsRunning() or zone.cleaned then return dt end
+    local ZoneLifetime = ActorStep(function(zone, dt)
         if HostileStopped(zone) then return dt end
         if zone.identifier ~= "hsZone" then
             if zone.lifeSteps == nil then
@@ -261,7 +256,7 @@ do
             ALICE_Kill(zone)
         end
         return dt
-    end
+    end)
     local function SegmentDistanceSquared(px, py, ax, ay, bx, by)
         local dx, dy = bx - ax, by - ay
         local length = dx * dx + dy * dy
@@ -314,13 +309,13 @@ do
     end
     function SurvivorCombat.UpdateStatus(dt)
         if not RunSession.IsRunning() or not Alive(run.hero) then return end
-        if next(run.bonusItems) ~= nil then Supplies.UpdateItems(RunSession.GetElapsed()) end
+        if next(run.supplies.items) ~= nil then Supplies.UpdateItems(RunSession.GetElapsed()) end
         Time.Update(RunSession.GetElapsed())
         local started, checked = SurvivorMetrics.Begin(), 0
         SurvivorMetrics.Count("status.calls")
         local now = RunSession.GetElapsed()
-        if run.ward > 0 and now >= run.wardUntil then run.ward, run.wardUntil = 0, 0 end
-        if run.escapeUntil > 0 and now >= run.escapeUntil then Hero.ClearEscape() end
+        if run.survival.ward > 0 and now >= run.survival.wardUntil then run.survival.ward, run.survival.wardUntil = 0, 0 end
+        if run.survival.escapeUntil > 0 and now >= run.survival.escapeUntil then Hero.ClearEscape() end
         checked = Status.Update(now, dt)
         Sets.Update()
         -- Friendly effects switch to their warning alpha (ObjectStyle) while a warning is pending.
@@ -426,17 +421,18 @@ do
         for i = 1, #rows do
             lines[#lines + 1] = SurvivorAugments.Get(rows[i].id).name .. string.format(" %.0f", rows[i].damage)
         end
-        return #lines > 0 and "누적 유효 피해\n" .. table.concat(lines, "\n") or "누적 유효 피해: 없음"
+        local text = SurvivorConfig.damageReport
+        return #lines > 0 and text.title .. "\n" .. table.concat(lines, "\n") or text.empty
     end
     function SurvivorCombat.BeginStage(index, elapsed)
         assert(Alive(run.hero) and index >= 1 and index <= SurvivorConfig.stages, "Invalid stage transition")
         SurvivorCombat.ClearBattlefield()
         run.stage, run.stageStarted, run.enemyCount, run.boss, run.bossDefeated, run.warningUntil = index, elapsed, 0, nil, false, 0
-        run.weaponClocks = {}
-        run.bonusCount, run.nextBonusAt = 0, elapsed + SurvivorConfig.bonusProps.firstSpawn
+        run.casts.clocks = {}
+        run.supplies.count, run.supplies.nextAt = 0, elapsed + SurvivorConfig.bonusProps.firstSpawn
         Sets.BeginStage()
-        run.escapeReady = true
-        run.recentDamage = {}
+        run.survival.escapeReady = true
+        run.survival.recentDamage = {}
         for _, data in pairs(run.damageTotals) do data.stageDamage = 0 end
         -- Keep the same hero/XP/inventory and the same damage ledger across stages.
         SetUnitX(run.hero, (run.bounds.minX + run.bounds.maxX) / 2)
@@ -480,7 +476,7 @@ do
         run = NewRun()
         AttachModules()
         CleanupCall(errors, "time stop filter", function() Time.RefreshFilter(true) end)
-        for item in pairs(old.bonusItems) do
+        for item in pairs(old.supplies.items) do
             if SurvivorUtil.ItemExists(item) then CleanupCall(errors, "bonus item", function() RemoveItem(item) end) end
         end
         for object in pairs(old.objects) do
@@ -511,7 +507,7 @@ do
         run.difficulty = assert(SurvivorConfig.difficulties[difficultyId or "normal"], "Invalid combat difficulty")
         AttachModules()
         run.onBonus = bonusCallback
-        run.bonusCount, run.nextBonusAt = 0, RunSession.GetElapsed() + SurvivorConfig.bonusProps.firstSpawn
+        run.supplies.count, run.supplies.nextAt = 0, RunSession.GetElapsed() + SurvivorConfig.bonusProps.firstSpawn
         run.stats.nativeRegenerationPaused, run.stats.combatPaused = false, false
         SurvivorAugments.ApplyHeroRegeneration(run.hero, run.stats)
         run.queryGroup = CreateGroup()
@@ -534,10 +530,8 @@ do
             elseif target == run.hero then
                 Hero.OnDamaged(damage)
             elseif record and record.shieldSource and Enemy(record.shieldSource) then
-                local guardian = SurvivorConfig.eliteGuardian
-                if (GetUnitX(target) - GetUnitX(record.shieldSource))^2 + (GetUnitY(target) - GetUnitY(record.shieldSource))^2 <= guardian.radius^2 then
-                    BlzSetEventDamage(damage * guardian.damageTaken)
-                end
+                local shielded = Enemies.ShieldedDamage(target, record, damage)
+                if shielded ~= damage then BlzSetEventDamage(shielded) end
             end
         end))
         run.deathTrigger = CreateTrigger()
@@ -547,7 +541,7 @@ do
             local record = run.units[dead]
             if not record or not record.alive then return end
             record.alive = false
-            run.timeStopUnits[dead] = nil
+            run.timeStop.units[dead] = nil
             if record.timeStopUntil then SetUnitTimeScale(dead, 1) end
             if record.enemy then Status.Color(dead, record, false) end
             Status.Forget(dead)
@@ -560,8 +554,8 @@ do
                 if record.boss then run.bossDefeated = true end
                 -- A failed death proc must not cancel this kill's reward; report it afterwards.
                 local procOk, procError = true, nil
-                if RunSession.IsRunning() and not run.purging then
-                    procOk, procError = pcall(function() Weapons.Shatter(dead, record); Sets.StatusDeath(dead, record) end)
+                if RunSession.IsRunning() and not run.supplies.purging then
+                    procOk, procError = pcall(function() Weapons.EnemyDeath(dead, record); Sets.StatusDeath(dead, record) end)
                 end
                 -- Finish is deferred to Step; never tear down combat during a Hit loop.
                 -- Report kills while a teardown is pending too; the owner withholds rewards.
@@ -584,6 +578,7 @@ do
         CreateObject = CreateObject, DestroyObject = DestroyObject, TrackHostile = TrackHostile, ZoneLifetime = ZoneLifetime,
         WarningStrip = WarningStrip, SegmentDistanceSquared = SegmentDistanceSquared, MoveEnemy = Enemies.Move, SpawnEnemy = Enemies.Spawn,
         HeroYaw = HeroYaw, MeleeGuard = Sets.MeleeGuard, Outside = outside,
+        ReactionScale = Sets.ReactionScale, ReactionKill = Sets.ReactionKill, PoisonCapBonus = Sets.PoisonCapBonus,
         TagSecondary = function() return run.tagSecondary end,
         Stage = function() return run.stage end, Boss = function() return run.boss end,
         BossDefeated = function() return run.bossDefeated end, Bounds = function() return run.bounds end,

@@ -161,8 +161,9 @@ do
         summary[#summary + 1] = string.format("처치  %d", kills)
         if bossTime then summary[#summary + 1] = string.format("보스 전투  %.1f초", bossTime) end
         local info = table.concat(summary, "\n\n  ")
-        local damage = (report and report ~= "" and report or "누적 유효 피해: 없음")
-            :gsub("^누적 유효 피해", "|cffffcc00누적 유효 피해|r"):gsub("\n", "\n\n  ")
+        local title = SurvivorConfig.damageReport
+        local damage = (report and report ~= "" and report or title.empty)
+            :gsub("^" .. title.title, "|cffffcc00" .. title.title .. "|r"):gsub("\n", "\n\n  ")
         local rest = resting and "|cffffcc00휴식 안내|r · 확장 인벤토리에서 장비를 정리하세요.\n남은 장비는 다음 시작 지점에 보존 · 리롤 +" .. SurvivorConfig.rerollsPerStage .. " (최대 " .. SurvivorConfig.rerollCapacity .. ")" or ""
         BlzFrameSetText(resultSummaryInfo, info)
         BlzFrameSetText(resultSummaryDamage, damage)
