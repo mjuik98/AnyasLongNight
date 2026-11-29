@@ -1,10 +1,12 @@
 -- Enemy attacks the hero must dodge: ranged enemy shots, boss blasts and lava bursts,
--- boss/elite specials (dash, frost wave, chain lanes), the plague trait and the
--- swarm rush. Each warns first and pauses with every other hostile effect.
+-- boss/elite specials (dash, frost wave, chain lanes; one start/step entry per kind in
+-- specials), the plague trait and the swarm rush. Each warns first and pauses with every
+-- other hostile effect. Their numbers, names and dodge hints live in SurvivorConfig
+-- (bossSpecials, enemyHazards, swarmRush).
 -- SurvivorCombat binds its object and damage primitives once and attaches each run.
 SurvivorCombatHazards = {}
 do
-    local hero, units, objects, difficulty = nil, {}, {}, SurvivorConfig.difficulties.normal
+    local run = nil
     local Alive = SurvivorUtil.UnitLive
     local Height = SurvivorUtil.TerrainZ
     local Enemy, HostileStopped, SetUnitPause, UnitTime, ImpactPoint, FaceMissile, HurtHero
@@ -22,28 +24,27 @@ do
         EnemyCount, ExtendWarning = combat.EnemyCount, combat.ExtendWarning
         Outside = combat.Outside -- Presentation and expedition state (SurvivorCombat's outside port).
     end
-    -- A run's hero, unit records, owned objects and difficulty.
-    function SurvivorCombatHazards.Attach(run)
-        hero, units, objects, difficulty = run.hero, run.units, run.objects, run.difficulty
-    end
+    -- The current run table (SurvivorCombat's NewRun): hero, unit records, owned objects, difficulty.
+    function SurvivorCombatHazards.Attach(state) run = state end
     local function MoveEnemyMissile(missile)
         local dt = ALICE_Config.MIN_INTERVAL
         if not RunSession.IsRunning() or missile.cleaned then return dt end
-        if not Alive(hero) or not Enemy(missile.source) then ALICE_Kill(missile); return dt end
+        if not Alive(run.hero) or not Enemy(missile.source) then ALICE_Kill(missile); return dt end
         if HostileStopped(missile) then return dt end
         missile.life = missile.life - dt
         if missile.life <= 0 then ALICE_Kill(missile); return dt end
-        local hx, hy, hz = ImpactPoint(hero)
+        local hx, hy, hz = ImpactPoint(run.hero)
         local dx, dy, dz = missile.vx * dt, missile.vy * dt, missile.vz * dt
         if not SurvivorStage.LineClear(missile.x, missile.y, missile.x + dx, missile.y + dy) then ALICE_Kill(missile); return dt end
         local length = dx * dx + dy * dy + dz * dz
         local t = length > 0 and math.max(0, math.min(1,
             ((hx - missile.x) * dx + (hy - missile.y) * dy + (hz - missile.z) * dz) / length)) or 0
         local rx, ry, rz = hx - missile.x - dx * t, hy - missile.y - dy * t, hz - missile.z - dz * t
-        if rx * rx + ry * ry + rz * rz <= 45 * 45 then
+        local shot = SurvivorConfig.enemyHazards.missile
+        if rx * rx + ry * ry + rz * rz <= shot.hitRadius * shot.hitRadius then
             local source, damage = missile.source, missile.damage
             ALICE_Kill(missile)
-            HurtHero(source, damage, "원거리 사격", "발사 방향의 옆으로 이동하거나 지형 뒤에서 사선을 끊으세요.")
+            HurtHero(source, damage, shot.name, shot.hint)
             return dt
         end
         missile.x, missile.y, missile.z = missile.x + dx, missile.y + dy, missile.z + dz
@@ -52,24 +53,24 @@ do
     end
     local function FireEnemyMissile(source, profile)
         local x, y, z = ImpactPoint(source)
-        local tx, ty, tz = ImpactPoint(hero)
+        local tx, ty, tz = ImpactPoint(run.hero)
         local dx, dy, dz = tx - x, ty - y, tz - z
         local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
         if distance < 1 then return end
-        local speed = profile.projectileSpeed / distance
+        local speed, shot = profile.projectileSpeed / distance, SurvivorConfig.enemyHazards.missile
         local missile = {identifier = "hsEnemyMissile", x = x, y = y, z = z,
             vx = dx * speed, vy = dy * speed, vz = dz * speed,
-            source = source, damage = profile.damage * units[source].damageScale, life = 4, yaw = 0,
+            source = source, damage = profile.damage * run.units[source].damageScale, life = shot.life, yaw = 0,
             isAnonymous = true, selfInteractions = MoveEnemyMissile}
-        CreateObject(missile, SurvivorConfig.enemyProjectileModel, 0.95)
-        BlzSetSpecialEffectColor(missile.visual, 255, 70, 180)
+        CreateObject(missile, SurvivorConfig.enemyProjectileModel, shot.scale)
+        BlzSetSpecialEffectColor(missile.visual, shot.color[1], shot.color[2], shot.color[3])
         FaceMissile(missile, dx, dy, dz)
         SetUnitAnimation(source, "attack")
     end
     local function ResolveBossBlast(blast)
         local dt = ALICE_Config.MIN_INTERVAL
         if not RunSession.IsRunning() or blast.cleaned then return dt end
-        if (not blast.environment and not Enemy(blast.source)) or not Alive(hero) then ALICE_Kill(blast); return dt end
+        if (not blast.environment and not Enemy(blast.source)) or not Alive(run.hero) then ALICE_Kill(blast); return dt end
         if HostileStopped(blast) then return dt end
         blast.life = blast.life - dt
         if blast.life > 0 then
@@ -83,12 +84,13 @@ do
             return dt
         end
         local source, x, y, z, radius, damage = blast.source, blast.x, blast.y, blast.z, blast.radius, blast.damage
+        local text = SurvivorConfig.enemyHazards.blast
         ALICE_Kill(blast)
-        CreateObject({identifier = "hsBossImpact", x = x, y = y, z = z, life = 0.6,
+        CreateObject({identifier = "hsBossImpact", x = x, y = y, z = z, life = text.impactLife,
             isAnonymous = true, selfInteractions = ZoneLifetime}, SurvivorConfig.bossImpactModel, radius / 240)
-        local dx, dy = GetUnitX(hero) - x, GetUnitY(hero) - y
+        local dx, dy = GetUnitX(run.hero) - x, GetUnitY(run.hero) - y
         if dx * dx + dy * dy <= radius * radius then
-            HurtHero(source, damage, blast.environment and "지하 분출" or "보스 폭발", "폭발이 확정되기 전에 원 바깥으로 이동하세요.")
+            HurtHero(source, damage, blast.environment and text.lavaName or text.name, text.hint)
         end
         return dt
     end
@@ -96,11 +98,11 @@ do
         local stage = Stage()
         ExtendWarning(RunSession.GetElapsed() + delay)
         local blast = {identifier = "hsBossWarning", x = x, y = y, z = Height(x, y),
-            source = environment and hero or Boss(), environment = environment,
-            radius = radius, damage = (environment and 35 or SurvivorConfig.bossBlastDamage) * SurvivorConfig.stageDamage[stage] * difficulty.damage,
+            source = environment and run.hero or Boss(), environment = environment,
+            radius = radius, damage = (environment and SurvivorConfig.enemyHazards.blast.lavaDamage or SurvivorConfig.bossBlastDamage) * SurvivorConfig.stageDamage[stage] * run.difficulty.damage,
             life = delay, markers = {}, isStationary = true, isAnonymous = true,
             selfInteractions = ResolveBossBlast, destroy = DestroyObject}
-        objects[blast] = true
+        run.objects[blast] = true
         -- One red ground ring sized to the blast radius marks the whole danger area.
         local marker = AddSpecialEffect(SurvivorConfig.warningRingModel, x, y)
         blast.markers[1] = marker
@@ -115,7 +117,7 @@ do
     end
     function SurvivorCombatHazards.WarnLava()
         local lava = SurvivorConfig.encounters[Stage()].lava
-        if lava and RunSession.IsRunning() and Alive(hero) then
+        if lava and RunSession.IsRunning() and Alive(run.hero) then
             for _, point in ipairs(SurvivorStage.LavaPoints()) do WarnBossBlast(point.x, point.y, point.radius, lava.delay, true) end
         end
     end
@@ -141,7 +143,7 @@ do
                     and not IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY) then
                     local success, unit = SurvivorCombat.Spawn(false, "melee")
                     if not success then return end
-                    local record = units[unit]
+                    local record = run.units[unit]
                     SetUnitX(unit, x); SetUnitY(unit, y)
                     SetUnitFacing(unit, rush.angle * bj_RADTODEG)
                     SetUnitMoveSpeed(unit, c.speed)
@@ -157,7 +159,7 @@ do
     local function StepRushWarning(warning)
         local dt = ALICE_Config.MIN_INTERVAL
         if not RunSession.IsRunning() or warning.cleaned then return dt end
-        if not Alive(hero) then ALICE_Kill(warning); return dt end
+        if not Alive(run.hero) then ALICE_Kill(warning); return dt end
         if HostileStopped(warning) then return dt end
         warning.life = warning.life - dt
         if warning.life > 0 then
@@ -176,10 +178,10 @@ do
     function SurvivorCombatHazards.WarnRush()
         local stage = Stage()
         local c = SurvivorConfig.swarmRush
-        if not RunSession.IsRunning() or not Alive(hero) or Boss() ~= nil or BossDefeated() then return false end
+        if not RunSession.IsRunning() or not Alive(run.hero) or Boss() ~= nil or BossDefeated() then return false end
         local cap = math.min(SurvivorConfig.maxEnemies, SurvivorConfig.stageEnemyCaps[stage])
         if EnemyCount() + math.ceil(c.rows * c.columns / 2) >= cap then return false end
-        local hx, hy, best = GetUnitX(hero), GetUnitY(hero), nil
+        local hx, hy, best = GetUnitX(run.hero), GetUnitY(run.hero), nil
         for _ = 1, 12 do
             local angle = GetRandomReal(0, 2 * math.pi)
             local ca, sa = math.cos(angle), math.sin(angle)
@@ -199,7 +201,7 @@ do
             angle = angle, ca = ca, sa = sa, ax = ax, ay = ay, length = best.back + forward,
             life = c.warning, markers = {}, isStationary = true, isAnonymous = true,
             selfInteractions = StepRushWarning, destroy = DestroyObject}
-        objects[warning] = true
+        run.objects[warning] = true
         local danger, width = SurvivorConfig.warningColors.danger, (c.columns - 1) * c.spacing + 2 * c.hitRadius
         WarningStrip(warning, ax, ay, bx, by, width, danger, c.laneAlpha)
         for _, side in ipairs({-1, 1}) do
@@ -224,7 +226,7 @@ do
         return true
     end
     local function ReleaseSpecial(self)
-        local record = units[self.source]
+        local record = run.units[self.source]
         if record and record.special == self then
             record.special = nil
             SetUnitPause(self.source, record, "special", false, not Alive(self.source))
@@ -242,68 +244,137 @@ do
         for _, effect in ipairs(self.markers) do DestroyEffect(effect) end
         self.markers = {}
     end
-    local function DamageSpecial(self, factor)
-        local name = self.kind == "dash" and (factor < 1 and "돌진 잔불" or "돌진") or "냉기 파동"
-        HurtHero(self.source, self.damage * factor, name, self.kind == "dash" and "돌진 통로의 옆으로 피하고 잔불이 사라질 때까지 접근하지 마세요." or "초록색 표식 사이의 안전한 틈으로 이동하세요.")
-    end
-    local function StepSpecial(self)
-        local dt = ALICE_Config.MIN_INTERVAL
-        if not RunSession.IsRunning() or self.cleaned then return dt end
-        if not Alive(hero) or not Enemy(self.source) then ALICE_Kill(self); return dt end
-        if HostileStopped(self) then return dt end
-        local sourceRecord = units[self.source]
-        if sourceRecord.freezeUntil and sourceRecord.freezeUntil > RunSession.GetElapsed() then return dt end
-        self.elapsed = self.elapsed + dt
-        if self.elapsed < self.delay then return dt end
-        local hx, hy = GetUnitX(hero), GetUnitY(hero)
-        if self.kind == "dash" then
-            if not self.trail then
-                local fraction = math.min(1, (self.elapsed - self.delay) * 900 / self.distance)
-                local nx, ny = self.ax + (self.bx - self.ax) * fraction, self.ay + (self.by - self.ay) * fraction
-                if IsTerrainPathable(nx, ny, PATHING_TYPE_WALKABILITY) then
-                    self.bx, self.by = GetUnitX(self.source), GetUnitY(self.source)
-                    fraction = 1
-                end
-                local ox, oy = GetUnitX(self.source), GetUnitY(self.source)
-                if fraction < 1 or not IsTerrainPathable(nx, ny, PATHING_TYPE_WALKABILITY) then
-                    SetUnitX(self.source, nx); SetUnitY(self.source, ny)
-                end
-                if not self.dashHit and SegmentDistanceSquared(hx, hy, ox, oy, GetUnitX(self.source), GetUnitY(self.source)) <= self.width^2 then
-                    self.dashHit = true; DamageSpecial(self, 1)
-                    if self.cleaned or not Alive(hero) then return dt end
-                end
-                if fraction >= 1 then
-                    if self.elite or self.noTrail then ALICE_Kill(self); return dt end
-                    self.trail, self.expires = true, self.elapsed + 2
-                    ReleaseSpecial(self)
-                    ClearMarkers(self)
-                    for i = 0, 7 do
-                        local x, y = self.ax + (self.bx - self.ax) * i / 7, self.ay + (self.by - self.ay) * i / 7
-                        local effect = AddSpecialEffect([[Abilities\Spells\NightElf\Immolation\ImmolationTarget.mdl]], x, y)
-                        self.markers[#self.markers + 1] = effect
-                        BlzSetSpecialEffectScale(effect, 1.3)
-                    end
-                end
-            else
-                if self.elapsed >= self.expires then ALICE_Kill(self); return dt end
+    -- Boss/elite specials by kind (SurvivorConfig.bossSpecials holds each kind's numbers and
+    -- texts). start(self, setup) lays out the warning once the special is created and
+    -- paused its source; step(self, hx, hy) runs every tick after the warning delay. A new
+    -- kind adds one entry here and one in the config; StartSpecial and BossPattern stay as they are.
+    -- setup: x, y (source), hx, hy (hero), angle (source to hero), informed (the stage's
+    -- expedition advantage applies) and advantage (encounters[stage].advantage).
+    local specials = {}
+    specials.dash = {
+        start = function(self, setup)
+            local c, s, bounds = SurvivorConfig, SurvivorConfig.bossSpecials.dash, Bounds()
+            local x, y, angle = setup.x, setup.y, setup.angle
+            self.noTrail = setup.informed and setup.advantage.noTrail == true
+            self.distance = math.max(s.minDistance, math.min(s.maxDistance, math.sqrt((setup.hx - x)^2 + (setup.hy - y)^2)))
+            self.bx = math.max(bounds.minX + s.edge, math.min(bounds.maxX - s.edge, x + math.cos(angle) * self.distance))
+            self.by = math.max(bounds.minY + s.edge, math.min(bounds.maxY - s.edge, y + math.sin(angle) * self.distance))
+            self.distance = math.max(1, math.sqrt((self.bx - x)^2 + (self.by - y)^2))
+            -- Use the final, arena-clamped route so warnings never point beyond the real dash.
+            local dx, dy = self.bx - x, self.by - y
+            local direction = Atan2(dy, dx)
+            local count = self.elite and math.max(1, math.floor((self.distance - c.dashArrowOffset) / c.dashArrowSpacing) + 1)
+                or math.max(1, math.ceil(self.distance / c.dashArrowSpacing))
+            for i = 1, count do
+                local distance = self.elite and math.min(self.distance, c.dashArrowOffset + (i - 1) * c.dashArrowSpacing)
+                    or self.distance * i / count
+                local px, py = x + dx * distance / self.distance, y + dy * distance / self.distance
+                local arrow = AddSpecialEffect(c.dashArrowModel, px, py)
+                self.markers[#self.markers + 1] = arrow
+                BlzSetSpecialEffectScale(arrow, self.elite and c.dashArrowScale or c.bossDashArrowScale)
+                BlzSetSpecialEffectYaw(arrow, direction)
+                BlzSetSpecialEffectZ(arrow, Height(px, py) + 5)
+            end
+        end,
+        step = function(self, hx, hy)
+            local s = SurvivorConfig.bossSpecials.dash
+            if self.trail then
+                if self.elapsed >= self.expires then ALICE_Kill(self); return end
                 if not self.trailHit and SegmentDistanceSquared(hx, hy, self.ax, self.ay, self.bx, self.by) <= self.width^2 then
-                    self.trailHit = true; DamageSpecial(self, 0.5)
+                    self.trailHit = true
+                    HurtHero(self.source, self.damage * s.trailDamage, s.trailName, s.hint)
+                end
+                return
+            end
+            local fraction = math.min(1, (self.elapsed - self.delay) * s.speed / self.distance)
+            local nx, ny = self.ax + (self.bx - self.ax) * fraction, self.ay + (self.by - self.ay) * fraction
+            if IsTerrainPathable(nx, ny, PATHING_TYPE_WALKABILITY) then
+                self.bx, self.by = GetUnitX(self.source), GetUnitY(self.source)
+                fraction = 1
+            end
+            local ox, oy = GetUnitX(self.source), GetUnitY(self.source)
+            if fraction < 1 or not IsTerrainPathable(nx, ny, PATHING_TYPE_WALKABILITY) then
+                SetUnitX(self.source, nx); SetUnitY(self.source, ny)
+            end
+            if not self.dashHit and SegmentDistanceSquared(hx, hy, ox, oy, GetUnitX(self.source), GetUnitY(self.source)) <= self.width^2 then
+                self.dashHit = true
+                HurtHero(self.source, self.damage, s.name, s.hint)
+                if self.cleaned or not Alive(run.hero) then return end
+            end
+            if fraction >= 1 then
+                if self.elite or self.noTrail then ALICE_Kill(self); return end
+                self.trail, self.expires = true, self.elapsed + s.trailLife
+                ReleaseSpecial(self)
+                ClearMarkers(self)
+                for i = 0, s.trailMarks - 1 do
+                    local x, y = self.ax + (self.bx - self.ax) * i / (s.trailMarks - 1), self.ay + (self.by - self.ay) * i / (s.trailMarks - 1)
+                    local effect = AddSpecialEffect(s.trailModel, x, y)
+                    self.markers[#self.markers + 1] = effect
+                    BlzSetSpecialEffectScale(effect, s.trailScale)
                 end
             end
-        elseif self.kind == "wave" then
-            local radius = 120 + (self.elapsed - self.delay) * 340
-            if radius > self.waveMaxRadius then ALICE_Kill(self); return dt end
+        end,
+    }
+    specials.wave = {
+        start = function(self, setup)
+            local s = SurvivorConfig.bossSpecials.wave
+            local x, y = setup.x, setup.y
+            self.gap, self.gapWidth, self.angles = setup.angle + math.pi / 2, s.gapWidth, {}
+            if setup.informed and setup.advantage.gapWidth then self.gapWidth = setup.advantage.gapWidth end
+            local last = s.markers - 1
+            for i = 0, last do
+                local a = self.gap + self.gapWidth / 2 + (2 * math.pi - self.gapWidth) * i / last
+                self.angles[#self.angles + 1] = a
+                SpecialMarker(self, x + math.cos(a) * s.startRadius, y + math.sin(a) * s.startRadius, i == 0 or i == last)
+            end
+            -- The two rays mark the full safe wedge, including the outer edge of the final wave.
+            for _, side in ipairs({-1, 1}) do
+                local a, reach = self.gap + side * self.gapWidth / 2, s.maxRadius + self.width
+                WarningStrip(self, x, y, x + math.cos(a) * reach, y + math.sin(a) * reach,
+                    8, SurvivorConfig.warningColors.safe, 185, 8)
+            end
+        end,
+        step = function(self, hx, hy)
+            local s = SurvivorConfig.bossSpecials.wave
+            local radius = s.startRadius + (self.elapsed - self.delay) * s.speed
+            if radius > s.maxRadius then ALICE_Kill(self); return end
             for i, angle in ipairs(self.angles) do
                 local x, y = self.ax + math.cos(angle) * radius, self.ay + math.sin(angle) * radius
-                BlzSetSpecialEffectPosition(self.markers[i], x, y, Height(x, y) + 55)
+                BlzSetSpecialEffectPosition(self.markers[i], x, y, Height(x, y) + s.markerHeight)
             end
             local dx, dy = hx - self.ax, hy - self.ay
             local angle = Atan2(dy, dx) - self.gap
             local outsideGap = math.abs(Atan2(math.sin(angle), math.cos(angle))) > self.gapWidth / 2
             if not self.hit and outsideGap and math.abs(math.sqrt(dx * dx + dy * dy) - radius) <= self.width then
-                self.hit = true; DamageSpecial(self, 1)
+                self.hit = true
+                HurtHero(self.source, self.damage, s.name, s.hint)
             end
-        else -- Three warned chain lanes; the spaces between the lanes stay safe.
+        end,
+    }
+    -- Three warned chain lanes across the hero; the spaces between the lanes stay safe.
+    specials.chains = {
+        start = function(self, setup)
+            local s = SurvivorConfig.bossSpecials.chains
+            local angle, half = setup.angle, s.laneLength / 2
+            local danger = SurvivorConfig.warningColors.danger
+            self.lanes = {}
+            for offset = -s.laneSpacing, s.laneSpacing, s.laneSpacing do
+                if not (setup.informed and setup.advantage.openCenterLane and offset == 0) then
+                    local cx, cy = setup.hx - math.sin(angle) * offset, setup.hy + math.cos(angle) * offset
+                    local lane = {ax = cx - math.cos(angle) * half, ay = cy - math.sin(angle) * half,
+                        bx = cx + math.cos(angle) * half, by = cy + math.sin(angle) * half}
+                    self.lanes[#self.lanes + 1] = lane
+                    WarningStrip(self, lane.ax, lane.ay, lane.bx, lane.by, self.width * 2, danger, 80)
+                    for _, side in ipairs({-1, 1}) do
+                        local edge = (self.width - 2.5) * side
+                        local dx, dy = -math.sin(angle) * edge, math.cos(angle) * edge
+                        WarningStrip(self, lane.ax + dx, lane.ay + dy, lane.bx + dx, lane.by + dy, 5, danger, 220, 6)
+                    end
+                end
+            end
+        end,
+        step = function(self, hx, hy)
+            local s = SurvivorConfig.bossSpecials.chains
             local hit = false
             for _, lane in ipairs(self.lanes) do
                 local dx, dy = lane.bx - lane.ax, lane.by - lane.ay
@@ -312,104 +383,87 @@ do
                     and SegmentDistanceSquared(hx, hy, lane.ax, lane.ay, lane.bx, lane.by) <= self.width^2 then hit = true end
             end
             local source, damage = self.source, self.damage
+            local last = s.posts - 1
             for _, lane in ipairs(self.lanes) do
-                for i = 0, 4 do
-                    local x, y = lane.ax + (lane.bx - lane.ax) * i / 4, lane.ay + (lane.by - lane.ay) * i / 4
-                    CreateObject({identifier = "hsBossChain", x = x, y = y, z = Height(x, y), life = 0.55,
-                        isAnonymous = true, selfInteractions = ZoneLifetime}, [[Doodads\Dungeon\Props\ChainPost\ChainPost.mdl]], 0.5)
+                for i = 0, last do
+                    local x, y = lane.ax + (lane.bx - lane.ax) * i / last, lane.ay + (lane.by - lane.ay) * i / last
+                    CreateObject({identifier = "hsBossChain", x = x, y = y, z = Height(x, y), life = s.postLife,
+                        isAnonymous = true, selfInteractions = ZoneLifetime}, s.postModel, s.postScale)
                 end
             end
             ALICE_Kill(self)
-            if hit and Alive(hero) then HurtHero(source, damage, "사슬 봉쇄", "예고된 줄 사이로 이동하세요. 수색 완료 시 첫 봉쇄의 중앙 줄이 사라집니다.") end
-        end
+            if hit and Alive(run.hero) then HurtHero(source, damage, s.name, s.hint) end
+        end,
+    }
+    local function StepSpecial(self)
+        local dt = ALICE_Config.MIN_INTERVAL
+        if not RunSession.IsRunning() or self.cleaned then return dt end
+        if not Alive(run.hero) or not Enemy(self.source) then ALICE_Kill(self); return dt end
+        if HostileStopped(self) then return dt end
+        local sourceRecord = run.units[self.source]
+        if sourceRecord.freezeUntil and sourceRecord.freezeUntil > RunSession.GetElapsed() then return dt end
+        self.elapsed = self.elapsed + dt
+        if self.elapsed < self.delay then return dt end
+        specials[self.kind].step(self, GetUnitX(run.hero), GetUnitY(run.hero))
         return dt
     end
     local function StartSpecial(kind, record, source)
-        local stage, bounds = Stage(), Bounds()
+        local special = assert(specials[kind], "Unknown boss special " .. tostring(kind))
+        local config = SurvivorConfig.bossSpecials
+        local stage = Stage()
         source = source or Boss()
-        local x, y, hx, hy = GetUnitX(source), GetUnitY(source), GetUnitX(hero), GetUnitY(hero)
+        local x, y, hx, hy = GetUnitX(source), GetUnitY(source), GetUnitX(run.hero), GetUnitY(run.hero)
         local angle = Atan2(hy - y, hx - x)
         local self = {identifier = "hsBossSpecial", kind = kind, source = source, elite = record.elite, ax = x, ay = y, x = x, y = y, z = Height(x, y),
-            damage = SurvivorConfig.bossBlastDamage * SurvivorConfig.stageDamage[stage] * difficulty.damage,
-            elapsed = 0, delay = SurvivorConfig.bossBlastDelay, width = kind == "dash" and 100 or 65,
+            damage = SurvivorConfig.bossBlastDamage * SurvivorConfig.stageDamage[stage] * run.difficulty.damage,
+            elapsed = 0, delay = SurvivorConfig.bossBlastDelay, width = config[kind].width,
             markers = {}, isAnonymous = true, selfInteractions = StepSpecial,
             destroy = function(object) ReleaseSpecial(object); DestroyObject(object) end}
-        if record.elite then self.damage, self.delay, self.width = 26 * record.damageScale, 1.2, 75 end
+        if record.elite then self.damage, self.delay, self.width = config.elite.damage * record.damageScale, config.elite.delay, config.elite.width end
         -- The stage's expedition finding softens one boss special (see encounters[].advantage).
         local advantage = SurvivorConfig.encounters[stage].advantage
         local informed = not record.elite and advantage ~= nil and advantage.special == kind
             and Outside.UseAdvantage(stage)
-        self.noTrail = informed and advantage.noTrail == true
         ExtendWarning(RunSession.GetElapsed() + self.delay)
         record.special = self
-        objects[self] = true
+        run.objects[self] = true
         IssueImmediateOrder(source, "stop")
         SetUnitPause(source, record, "special", true)
         SetUnitFacing(source, angle * bj_RADTODEG)
-        if kind == "dash" then
-            self.distance = math.max(200, math.min(750, math.sqrt((hx - x)^2 + (hy - y)^2)))
-            self.bx = math.max(bounds.minX + 32, math.min(bounds.maxX - 32, x + math.cos(angle) * self.distance))
-            self.by = math.max(bounds.minY + 32, math.min(bounds.maxY - 32, y + math.sin(angle) * self.distance))
-            self.distance = math.max(1, math.sqrt((self.bx - x)^2 + (self.by - y)^2))
-            -- Use the final, arena-clamped route so warnings never point beyond the real dash.
-            local c, dx, dy = SurvivorConfig, self.bx - x, self.by - y
-            local direction = Atan2(dy, dx)
-            local count = record.elite and math.max(1, math.floor((self.distance - c.dashArrowOffset) / c.dashArrowSpacing) + 1)
-                or math.max(1, math.ceil(self.distance / c.dashArrowSpacing))
-            for i = 1, count do
-                local distance = record.elite and math.min(self.distance, c.dashArrowOffset + (i - 1) * c.dashArrowSpacing)
-                    or self.distance * i / count
-                local px, py = x + dx * distance / self.distance, y + dy * distance / self.distance
-                local arrow = AddSpecialEffect(c.dashArrowModel, px, py)
-                self.markers[#self.markers + 1] = arrow
-                BlzSetSpecialEffectScale(arrow, record.elite and c.dashArrowScale or c.bossDashArrowScale)
-                BlzSetSpecialEffectYaw(arrow, direction)
-                BlzSetSpecialEffectZ(arrow, Height(px, py) + 5)
-            end
-        elseif kind == "wave" then
-            self.gap, self.gapWidth, self.angles = angle + math.pi / 2, math.pi / 2, {}
-            self.waveMaxRadius = 900
-            if informed and advantage.gapWidth then self.gapWidth = advantage.gapWidth end
-            for i = 0, 17 do
-                local a = self.gap + self.gapWidth / 2 + (2 * math.pi - self.gapWidth) * i / 17
-                self.angles[#self.angles + 1] = a
-                SpecialMarker(self, x + math.cos(a) * 120, y + math.sin(a) * 120, i == 0 or i == 17)
-            end
-            -- The two rays mark the full safe wedge, including the outer edge of the final wave.
-            for _, side in ipairs({-1, 1}) do
-                local a, reach = self.gap + side * self.gapWidth / 2, self.waveMaxRadius + self.width
-                WarningStrip(self, x, y, x + math.cos(a) * reach, y + math.sin(a) * reach,
-                    8, SurvivorConfig.warningColors.safe, 185, 8)
-            end
-        else
-            self.lanes = {}
-            for offset = -240, 240, 240 do
-                if not (informed and advantage.openCenterLane and offset == 0) then
-                    local cx, cy = hx - math.sin(angle) * offset, hy + math.cos(angle) * offset
-                    local lane = {ax = cx - math.cos(angle) * 450, ay = cy - math.sin(angle) * 450,
-                        bx = cx + math.cos(angle) * 450, by = cy + math.sin(angle) * 450}
-                    self.lanes[#self.lanes + 1] = lane
-                    local danger = SurvivorConfig.warningColors.danger
-                    WarningStrip(self, lane.ax, lane.ay, lane.bx, lane.by, self.width * 2, danger, 80)
-                    for _, side in ipairs({-1, 1}) do
-                        local offset = (self.width - 2.5) * side
-                        local dx, dy = -math.sin(angle) * offset, math.cos(angle) * offset
-                        WarningStrip(self, lane.ax + dx, lane.ay + dy, lane.bx + dx, lane.by + dy, 5, danger, 220, 6)
-                    end
-                end
-            end
-        end
-        ExtendWarning(RunSession.GetElapsed() + self.delay + 3)
+        special.start(self, {x = x, y = y, hx = hx, hy = hy, angle = angle, informed = informed, advantage = advantage})
+        ExtendWarning(RunSession.GetElapsed() + self.delay + config.warningTail)
         TrackHostile(self)
         ALICE_Create(self)
+    end
+    -- Boss attack patterns by encounters[stage].pattern: every special above, a targeted
+    -- blast on the hero, and the cross of a centre blast with four delayed arms.
+    local patterns = {
+        target = function(_, x, y, delay) WarnBossBlast(x, y, SurvivorConfig.bossBlastRadius, delay) end,
+        cross = function(_, x, y, delay)
+            local cross = SurvivorConfig.bossSpecials.cross
+            WarnBossBlast(x, y, cross.radius, delay)
+            for i = 1, cross.arms do
+                local angle = i * 2 * math.pi / cross.arms
+                WarnBossBlast(x + math.cos(angle) * cross.armDistance, y + math.sin(angle) * cross.armDistance,
+                    cross.radius, delay + cross.armDelay)
+            end
+        end,
+    }
+    for kind in pairs(specials) do patterns[kind] = function(record) StartSpecial(kind, record) end end
+    for _, kind in ipairs(SurvivorConfig.bossSpecials.cycle) do assert(patterns[kind], "Unknown cycle pattern " .. kind) end
+    for index, encounter in ipairs(SurvivorConfig.encounters) do
+        assert(encounter.pattern == "cycle" or patterns[encounter.pattern], "Unknown boss pattern for stage " .. index)
     end
     local function BossPattern(record)
         local stage = Stage()
         local encounter = SurvivorConfig.encounters[stage]
         local pattern, advantage, support = encounter.pattern, encounter.advantage, encounter.bossSupport
         record.patternCount = (record.patternCount or 0) + 1
-        if pattern == "cycle" then pattern = ({"dash", "wave", "chains", "cross"})[(record.patternCount - 1) % 4 + 1] end
-        local x, y, delay = GetUnitX(hero), GetUnitY(hero), SurvivorConfig.bossBlastDelay
+        if pattern == "cycle" then
+            local cycle = SurvivorConfig.bossSpecials.cycle
+            pattern = cycle[(record.patternCount - 1) % #cycle + 1]
+        end
+        local x, y, delay = GetUnitX(run.hero), GetUnitY(run.hero), SurvivorConfig.bossBlastDelay
         if support and (record.patternCount - 1) % support.every == 0 then
             local cancelled = advantage and advantage.cancelsSupport and Outside.UseAdvantage(stage)
             if not cancelled then record.supportAt = UnitTime(record) + support.delay end
@@ -417,52 +471,44 @@ do
         if advantage and advantage.blastDelay and advantage.pattern == pattern and Outside.UseAdvantage(stage) then
             delay = delay + advantage.blastDelay
         end
-        if pattern == "dash" or pattern == "wave" or pattern == "chains" then
-            StartSpecial(pattern, record)
-        elseif pattern == "target" then
-            WarnBossBlast(x, y, SurvivorConfig.bossBlastRadius, delay)
-        else
-            WarnBossBlast(x, y, 150, delay)
-            for i = 1, 4 do
-                local angle = i * math.pi / 2
-                WarnBossBlast(x + math.cos(angle) * 340, y + math.sin(angle) * 340, 150, delay + 0.4)
-            end
-        end
+        patterns[pattern](record, x, y, delay)
     end
     local function PlagueStep(self)
         local dt = ALICE_Config.MIN_INTERVAL
         if not RunSession.IsRunning() or self.cleaned then return dt end
-        if not Enemy(self.source) or not Alive(hero) then ALICE_Kill(self); return dt end
+        if not Enemy(self.source) or not Alive(run.hero) then ALICE_Kill(self); return dt end
         if HostileStopped(self) then return dt end
+        local plague = SurvivorConfig.enemyHazards.plague
         self.elapsed = self.elapsed + dt
-        if self.elapsed < 1.2 then return dt end
-        if self.elapsed >= 6.2 then ALICE_Kill(self); return dt end
+        if self.elapsed < plague.delay then return dt end
+        if self.elapsed >= plague.delay + plague.life then ALICE_Kill(self); return dt end
         if not self.visual then
-            self.visual = AddSpecialEffect([[Abilities\Spells\Undead\PlagueCloud\PlagueCloudtarget.mdl]], self.x, self.y)
-            BlzSetSpecialEffectScale(self.visual, 1.5)
+            self.visual = AddSpecialEffect(plague.model, self.x, self.y)
+            BlzSetSpecialEffectScale(self.visual, plague.scale)
         end
         if self.elapsed >= self.nextHit then
-            self.nextHit = self.elapsed + 1
-            if (GetUnitX(hero) - self.x)^2 + (GetUnitY(hero) - self.y)^2 <= 160^2 then
-                HurtHero(self.source, self.damage, "역병 장판", "보라색 원 밖으로 이동하거나 역병술사를 먼저 처치하세요.")
+            self.nextHit = self.elapsed + plague.tick
+            if (GetUnitX(run.hero) - self.x)^2 + (GetUnitY(run.hero) - self.y)^2 <= plague.radius^2 then
+                HurtHero(self.source, self.damage, plague.name, plague.hint)
             end
         end
         return dt
     end
     local function WarnPlague(source, record)
-        local x, y = GetUnitX(hero), GetUnitY(hero)
+        local plague = SurvivorConfig.enemyHazards.plague
+        local x, y = GetUnitX(run.hero), GetUnitY(run.hero)
         local self = {identifier = "hsEnemyPlague", source = source, x = x, y = y, z = Height(x, y),
-            elapsed = 0, nextHit = 1.2, damage = 12 * record.damageScale, markers = {},
+            elapsed = 0, nextHit = plague.delay, damage = plague.damage * record.damageScale, markers = {},
             isStationary = true, isAnonymous = true, selfInteractions = PlagueStep, destroy = DestroyObject}
-        objects[self] = true
-        for i = 1, 12 do
-            local angle = i * 2 * math.pi / 12
-            local marker = AddSpecialEffect(SurvivorConfig.warningModel, x + math.cos(angle) * 160, y + math.sin(angle) * 160)
-            BlzSetSpecialEffectColor(marker, 230, 70, 220)
-            BlzSetSpecialEffectScale(marker, 0.4)
+        run.objects[self] = true
+        for i = 1, plague.markers do
+            local angle = i * 2 * math.pi / plague.markers
+            local marker = AddSpecialEffect(SurvivorConfig.warningModel, x + math.cos(angle) * plague.radius, y + math.sin(angle) * plague.radius)
+            BlzSetSpecialEffectColor(marker, plague.markerColor[1], plague.markerColor[2], plague.markerColor[3])
+            BlzSetSpecialEffectScale(marker, plague.markerScale)
             self.markers[#self.markers + 1] = marker
         end
-        ExtendWarning(RunSession.GetElapsed() + 1.2)
+        ExtendWarning(RunSession.GetElapsed() + plague.delay)
         TrackHostile(self)
         ALICE_Create(self)
     end

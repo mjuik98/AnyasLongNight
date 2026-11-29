@@ -225,7 +225,8 @@ SurvivorConfig = {
     setEffects = {
         ember = {element = "화염", weapon = "flamefield", damage = 2},
         storm = {element = "번개", hits = 6, cooldown = 2, damage = 1, searchRange = 1000},
-        frost = {element = "얼음", hits = 4, cooldown = 5, freeze = 1, bossDamage = 1},
+        frost = {element = "얼음", hits = 4, cooldown = 5, freeze = 1, bossDamage = 1,
+            model = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdl]]},
         blade = {element = "칼날", cooldown = 8, radius = 220, damage = 1.5},
         apothecary = {element = "독", poisonMax = 4, spreadAt = 8, radius = 300, targets = 3},
         gravewarden = {element = "어둠", cooldown = 1, radius = 200, damage = 1.5, curse = 1},
@@ -322,32 +323,68 @@ SurvivorConfig = {
     -- Compositions change encounter roles without introducing unverified rawcodes.
     -- Per-stage rules. Combat, hazards, expedition and stage layout read these fields
     -- instead of branching on stage numbers:
-    --   search: expedition point layout (count; angles/distance override the spiral; landmark = one study point)
+    --   search: expedition layout and mode. count points (angles/distance override the spiral);
+    --     mode trail/route visit each point in turn, study holds one landmark point, seals hold
+    --     each point, courier hunts a moving courier; seconds is a study/seal point's hold time.
+    --     The stage's texts (SurvivorStageData) read count and seconds from here.
+    --   pattern: the boss attack (a bossSpecials kind, "target"/"cross" blasts, or "cycle")
     --   advantage: the boss mechanic softened by the stage's expedition finding (consumed once)
     --   riskReward: risk-chest offers (epicChance % per card; 100 = epic only)
     --   lava (hazard timing), meleeScale, enrage (boss life fraction, blast interval), bossSupport
     encounters = {
         {ranged = 15, flying = 0, rangedStart = 45, flyingStart = 90,
             meleeSpeed = 1, meleeLife = 1, meleeName = "폐허 배회자", rangedName = "썩은 활잡이", flyingName = "폐허 가고일", bossName = "시체 수집자", pattern = "target",
-            search = {count = 3}, advantage = {pattern = "target", blastDelay = 1},
+            search = {count = 3, mode = "trail"}, advantage = {pattern = "target", blastDelay = 1},
             riskReward = {label = "희귀 이상", epicChance = 20}},
         {ranged = 45, flying = 10, rangedStart = 15, flyingStart = 90,
             meleeSpeed = 1.15, meleeLife = 0.85, meleeName = "잿더미 구울", rangedName = "불씨 술사", flyingName = "잿빛 가고일", bossName = "불타는 도살자", pattern = "dash",
-            search = {count = 4, angles = {2.95, 2.2, 0.95, 0.2}, distance = 1050}, advantage = {special = "dash", noTrail = true},
+            search = {count = 4, angles = {2.95, 2.2, 0.95, 0.2}, distance = 1050, mode = "route"}, advantage = {special = "dash", noTrail = true},
             riskReward = {label = "희귀 이상", epicChance = 20}, lava = {first = 35, interval = 22, delay = 1.8}},
         {ranged = 15, flying = 45, rangedStart = 20, flyingStart = 10,
             meleeSpeed = 1, meleeLife = 1, meleeName = "서리 망령", rangedName = "냉기 강령술사", flyingName = "서리날개 가고일", bossName = "납골당 파수꾼", pattern = "wave",
-            search = {count = 1, landmark = true}, advantage = {special = "wave", gapWidth = math.pi},
+            search = {count = 1, mode = "study", seconds = 8}, advantage = {special = "wave", gapWidth = math.pi},
             riskReward = {label = "영웅 등급", epicChance = 100}},
         {ranged = 30, flying = 20, rangedStart = 10, flyingStart = 30,
             meleeSpeed = 0.85, meleeLife = 1.6, meleeName = "해골 추적병", rangedName = "저주의 사수", flyingName = "비명 밴시", bossName = "추적대장", pattern = "cross",
-            search = {count = 3}, advantage = {cancelsSupport = true}, meleeScale = 1.2,
+            search = {count = 3, mode = "courier"}, advantage = {cancelsSupport = true}, meleeScale = 1.2,
             bossSupport = {every = 4, delay = 2, kinds = {"ranged", "ranged", "melee"}},
             riskReward = {label = "영웅 등급", epicChance = 100}},
         {ranged = 35, flying = 30, rangedStart = 0, flyingStart = 0,
             meleeSpeed = 1.1, meleeLife = 1.2, meleeName = "사슬 근위병", rangedName = "지배의 강령술사", flyingName = "하수구 망령", bossName = "사슬의 감시자", pattern = "cycle",
-            search = {count = 3}, advantage = {special = "chains", openCenterLane = true}, enrage = {life = 0.5, blastInterval = 3.5},
+            search = {count = 3, mode = "seals", seconds = 2}, advantage = {special = "chains", openCenterLane = true}, enrage = {life = 0.5, blastInterval = 3.5},
             riskReward = {label = "영웅 등급", epicChance = 100}},
+    },
+    -- Boss and elite specials (SurvivorCombatHazards registers one start/step per kind):
+    -- warning geometry, motion and the damage log's name and dodge hint. An elite (the
+    -- tracker trait's dash) uses elite's damage, delay and width instead of the boss values.
+    bossSpecials = {
+        elite = {damage = 26, delay = 1.2, width = 75},
+        -- Friendly effects stay dimmed this long after the special's warning ends.
+        warningTail = 3,
+        dash = {width = 100, speed = 900, minDistance = 200, maxDistance = 750, edge = 32,
+            trailLife = 2, trailDamage = 0.5, trailMarks = 8, trailScale = 1.3,
+            trailModel = [[Abilities\Spells\NightElf\Immolation\ImmolationTarget.mdl]],
+            name = "돌진", trailName = "돌진 잔불", hint = "돌진 통로의 옆으로 피하고 잔불이 사라질 때까지 접근하지 마세요."},
+        -- gapWidth is the safe wedge (radians); a stage advantage may widen it.
+        wave = {width = 65, startRadius = 120, speed = 340, maxRadius = 900, gapWidth = math.pi / 2, markers = 18, markerHeight = 55,
+            name = "냉기 파동", hint = "초록색 표식 사이의 안전한 틈으로 이동하세요."},
+        chains = {width = 65, laneSpacing = 240, laneLength = 900, posts = 5, postLife = 0.55, postScale = 0.5,
+            postModel = [[Doodads\Dungeon\Props\ChainPost\ChainPost.mdl]],
+            name = "사슬 봉쇄", hint = "예고된 줄 사이로 이동하세요. 수색 완료 시 첫 봉쇄의 중앙 줄이 사라집니다."},
+        -- Blast patterns: one ring on the hero, or a centre ring with four delayed arms.
+        cross = {radius = 150, arms = 4, armDistance = 340, armDelay = 0.4},
+        -- The stage pattern "cycle" walks these in order.
+        cycle = {"dash", "wave", "chains", "cross"},
+    },
+    -- Other enemy attacks: ranged shots, boss/lava blasts and the plague trait's field.
+    enemyHazards = {
+        missile = {life = 4, hitRadius = 45, scale = 0.95, color = {255, 70, 180},
+            name = "원거리 사격", hint = "발사 방향의 옆으로 이동하거나 지형 뒤에서 사선을 끊으세요."},
+        blast = {lavaDamage = 35, impactLife = 0.6, name = "보스 폭발", lavaName = "지하 분출",
+            hint = "폭발이 확정되기 전에 원 바깥으로 이동하세요."},
+        plague = {delay = 1.2, life = 5, tick = 1, radius = 160, damage = 12, markers = 12, markerScale = 0.4,
+            markerColor = {230, 70, 220}, scale = 1.5, model = [[Abilities\Spells\Undead\PlagueCloud\PlagueCloudtarget.mdl]],
+            name = "역병 장판", hint = "보라색 원 밖으로 이동하거나 역병술사를 먼저 처치하세요."},
     },
     -- Profile-engine weapons: base values for the shared profile growth formulas.
     weaponProfiles = {

@@ -50,16 +50,16 @@ for name in pairs(selectionManagedFrames)do
     untouched[frame]={visible=frame.visible,enabled=frame.enabled,parent=frame.parent}
 end
 unsafeFrameCalls={}
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 local selections,hero,starts,completed={},nil,0,0
 local function Menu()
     SurvivorSetupUI.ShowMenu(selections.DIFFICULTY,selections.WEAPON,selections.TRINKET,selections.HERO)
 end
-SurvivorSetupUI.Init(function(kind)SurvivorSetupUI.ShowOptions(kind,selections[kind],selections.HERO)end,
-    function(kind,id)selections[kind]=id;Menu()end,Menu,function()
+SurvivorSetupUI.Init({open=function(kind)SurvivorSetupUI.ShowOptions(kind,selections[kind],selections.HERO)end,
+    select=function(kind,id)selections[kind]=id;Menu()end,reset=Menu,start=function()
         starts=starts+1;state='STAGE_CLEAR';hero=CreateUnit(0,'Uany',-7680,7424,0);selectedUnit=hero
         SurvivorUI.ShowStageIntro(1,function()completed=completed+1;state='FINISHED'end,hero)
-    end)
+    end})
 state='READY';Menu()
 local console=frames.ConsoleBottomBar
 assert(not console.visible and not frames.CommandBarFrame.visible,'Setup hides the console HUD')
@@ -96,7 +96,7 @@ end
 
 suite('black introduction hides native clutter locally and reveals a sibling dialogue without automatic progress',
     presentationMocks, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',-7680,7424,0);selectedUnit=hero
 frames.SimpleInventoryCover.visible=false;frames.ConsoleBottomBarOverlay.visible=false
 local originals,nativeFrames={},{}
@@ -171,7 +171,7 @@ assert(nativeWrites==writes and completed==2,'Native cinematic visibility is loc
 
 suite('cinematic native snapshots preserve inherited invisibility and retry only failed restoration writes', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 local hiddenParent=BlzCreateFrameByType('FRAME','AlreadyHiddenNativeParent',frames.GameUI)
 hiddenParent.visible=false;frames.NativeTooltip.parent=hiddenParent
 function BlzFrameIsVisible(frame)
@@ -201,7 +201,7 @@ assert(frames.NativeTooltip.parent==hiddenParent and not hiddenParent.visible)
 
 suite('last manual dialogue restores the live hero before portrait deletion and native console restoration', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',-7680,7424,0);selectedUnit=hero
 hero.maxLife,hero.life=620,415
 local closing,events,removedPortraits=false,{},0
@@ -292,7 +292,7 @@ assert(completed==1 and removedPortraits==2,'Duplicate clicks and later hides ne
 
 suite('conversation close hooks are consumed once, restore native UI after failure and cannot clean a newer story scene', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',-7680,7424,0);selectedUnit=hero
 local completed,closes=0,0
 local function Done()completed=completed+1 end
@@ -319,7 +319,7 @@ SurvivorUI.AdvanceNarrative();assert(closes==2 and completed==2 and #unsafeFrame
 
 suite('panel and story teardown release their run state before native steps that can fail', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR'
 SetInternal('ui','gearCallback',function()end);SetInternal('ui','choosing',true)
 assert(SurvivorUI.IsChoiceVisible())
@@ -343,7 +343,7 @@ SurvivorStory.Reset()
 
 suite('gameplay return fades reveal restored views once and cancel on replacement, failure and cleanup', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local completed=0;local hero=CreateUnit(0,'Uany',0,0,0)
 local function Done()completed=completed+1;SurvivorUI.ShowCombatPreparation(1,function()end)end
 SurvivorStory.ShowBriefing(hero,Done);AdvanceVisualTime(.6)
@@ -384,7 +384,7 @@ SurvivorUI.HidePanel()
 
 suite('intro reveal timers cancel on skip, replacement, error and restart and stale callbacks stay inert', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local pages={{speaker='안야',text='one'},{speaker='퓨트리스',text='two'}}
 local completed=0;local function Done()completed=completed+1 end
 local function Reveal()local timer=Internal('narrative','revealTimer');assert(timer and timer.dt==.03 and timer.repeated);return timer end
@@ -434,7 +434,7 @@ function SelectUnit(unit,value)
     return select(unit,value)
 end
 `, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',-7680,7424,0)
 hero.abilities={gameplay=1};selectedUnit=hero
 local completed=0
@@ -502,7 +502,7 @@ end
 function ResetToGameCamera()cameraEvents[#cameraEvents+1]={kind='reset'}end
 SurvivorStage.ScenePoint=function()return {x=-7500,y=7600}end
 `, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',-7680,7424,0)
 local completed=0;local function Done()completed=completed+1 end
 local saved={minX=-13051,minY=1797,maxX=-2307,maxY=13059}
@@ -612,7 +612,7 @@ assert(completed==4 and #cameraBoundsWrites==localWrites and selectionClears==cl
 
 suite('manual dialogue, skip once, paused subtitles, risk visibility and per-stage transcript', presentationMocks,
     [config, 'src/30_gameplay/SurvivorStory.lua', uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 local timerCount=#timers;SurvivorUI.Init();assert(#timers==timerCount,"Do not duplicate map UI timers")
 state="STAGE_CLEAR"
 local completed=0
@@ -682,7 +682,7 @@ assert(not frames.HSSpeech.visible and #SurvivorStory.JournalChapters()==0,"Rest
 
 suite('each clue branch and remembered summary retains current progress and the next destination', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',-7600,7400,0)
 local destinations={'불타는 스트라솔름','스트라솔름 납골당','로데론 수도','로데론 수도 하수구'}
 local progress={'무리와 갈라진 발자국','담장 가장자리로 발자국','납골당의 문은','스컬지 수색대도 같은 방향으로 그를'}
@@ -727,8 +727,8 @@ SurvivorStory.Reset();SurvivorUI.HidePanel()
 suite('choice hover stays local, switches feedback without a fade timer and cannot consume rerolls or exclusions', presentationMocks,
     [config,augments,uiModules], String.raw`
 local selected,rerolled,excluded=0,0,0
-SurvivorUI.Init(function()selected=selected+1 end,function()end,function()rerolled=rerolled+1 end,
-    function()end,function()excluded=excluded+1 end)
+SurvivorUI.Init(UIActions({choose=function()selected=selected+1 end,reroll=function()rerolled=rerolled+1 end,
+    exclude=function()excluded=excluded+1 end}))
 state='CHOOSING'
 local build=SurvivorAugments.NewBuild('firebolt','power')
 local offers={'firebolt','frontslash','haste'}
@@ -790,7 +790,7 @@ assert(selected==1 and gold.alpha==0 and frames.HSCardHover2.alpha==0 and not ti
 
 suite('dialogue and notification content stays inside framed panels across layout switches', presentationMocks,
     [config, 'src/30_gameplay/SurvivorStory.lua', uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 local function Inside(text,panel)
     assert(text.anchor and text.anchor.target==panel, 'Text must follow its own panel')
     assert(text.anchor.point==FRAMEPOINT_TOP and text.anchor.targetPoint==FRAMEPOINT_TOP)
@@ -843,7 +843,7 @@ end
 
 suite('seen scenes summarize only by preference while new clue branches and full journal remain available', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local completed=0
 local function Done()completed=completed+1 end
 SurvivorStory.SetSummaryMode(true)
@@ -884,7 +884,7 @@ assert(hero.visible and #StoryScene().sceneEffects==0)
 
 suite('stage arrivals stage both companions in the new place, wait for clicks and lead to preparation', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local completed=0
 local hero=CreateUnit(0,'hero',-7600,7400,0)
 for index=2,5 do
@@ -917,7 +917,7 @@ assert(found>=4,'Arrival dialogue is kept in the journal of its own stage')
 
 suite('ending transport preparation and joint departure advance only on explicit dialogue pages', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local completed=0
 local hero=CreateUnit(0,'hero',-7600,7400,0)
 SurvivorStory.ShowEnding(hero,function()completed=completed+1 end)
@@ -960,7 +960,7 @@ suite('actor actions ease between manual pages, use Walk and Spell then Stand, a
     presentationMocks + String.raw`
 SurvivorStage.ScenePoint=function()return {x=0,y=0}end
 `, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',-7680,7424,0);local completed=0
 local function Done()completed=completed+1 end
 local function Near(a,b)assert(math.abs(a-b)<1e-6,'Unexpected interpolated position '..a..' vs '..b)end
@@ -1009,7 +1009,7 @@ SurvivorUI.SkipConversation();assert(completed==2)
 suite('rapid page clicks settle old poses and cancel old motion before new actions or restarts', presentationMocks + String.raw`
 SurvivorStage.ScenePoint=function()return {x=0,y=0}end
 `, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',-7680,7424,0);local completed=0
 SurvivorStory.ShowEnding(hero,function()completed=completed+1 end)
 local effects=StoryScene().sceneEffects;local anya,putress,figure,cart=effects[1],effects[2],effects[3],effects[4]
@@ -1046,7 +1046,7 @@ end
 suite('story visual errors cancel callbacks and cleanup continues through timer and actor native failures', presentationMocks + String.raw`
 SurvivorStage.ScenePoint=function()return {x=0,y=0}end
 `, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',-7680,7424,0);selectedUnit=hero
 SurvivorStory.ShowInterlude(1,hero,function()end)
 local scene=StoryScene().sceneEffects
@@ -1145,7 +1145,7 @@ SurvivorStage.ScenePoint=function()return {x=0,y=0}end
 ` + (fault === 'missingCreateSound' ? 'CreateSound=nil\n' : fault === 'nil' ? 'soundUnavailable=true\n'
     : fault === 'zero' ? 'CreateSound=function()return 0 end\n' : 'sound' + fault[0].toUpperCase() + fault.slice(1) + 'Error=true\n'),
         [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',-7680,7424,0);local completed=0
 SurvivorStory.ShowInterlude(1,hero,function()completed=completed+1 end)
 AdvanceVisualTime(.6);SurvivorUI.AdvanceNarrative();AdvanceVisualTime(.6)
@@ -1160,7 +1160,7 @@ SurvivorUI.SkipConversation();AdvanceVisualTime(.65);assert(completed==2 and her
 
 suite('concurrent urgent warnings preserve priority, deadlines, key updates and paused reading time', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='RUNNING';now=0
 SurvivorUI.Say('안야','전투 중 읽던 대사');SurvivorUI.UpdateSpeech()
 now=1;SurvivorUI.UpdateSpeech()
@@ -1198,7 +1198,7 @@ suite('safe essential HUD preserves native statistics controls and separates ris
 SurvivorCombat.DamageRows=function()return {}end
 SurvivorCombat.BossStatus=function()return bossStatus end
 `, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='RUNNING';now=0
 local build={weapons={},evolutions={}}
 SurvivorUI.UpdateDamageBoard(build,3,200,2,'normal');SurvivorUI.UpdateSpeech()
@@ -1273,7 +1273,7 @@ SurvivorUI.ClearDamageBoard();assert(board.destroyed)
 
 suite('top HUD omits escape entirely and shows only boss health or active wards without changing protection', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 local build={weapons={},evolutions={}}
 state='RUNNING';now=12;SurvivorUI.UpdateDamageBoard(build,1,12,3,'normal');SurvivorUI.UpdateSpeech()
 local hud=frames.HSEssentialHUD
@@ -1309,7 +1309,7 @@ SurvivorUI.ClearDamageBoard();assert(not hud.visible)
 
 suite('combat speech keeps the timer title and restores both native statistics states after every exit', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='RUNNING';now=0;local build={weapons={},evolutions={}}
 SurvivorUI.UpdateDamageBoard(build,2,120,3,'normal')
 local board=Internal('board','board')
@@ -1340,7 +1340,7 @@ SurvivorUI.ClearDamageBoard()
 
 suite('native statistics clicks override one-time speech and warning folding through restoration and cleanup', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='RUNNING';now=0;local build={weapons={},evolutions={}}
 SurvivorUI.UpdateDamageBoard(build,1,120,4,'normal')
 local board=Internal('board','board')
@@ -1386,7 +1386,7 @@ SurvivorUI.ClearDamageBoard()
 
 suite('UI speech failure recovers on the same map timer for a new run', presentationMocks,
     [config, 'src/30_gameplay/SurvivorStory.lua', uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 local timer=Internal('ui','speechTimer');local created=#timers
 local update=SurvivorUI.UpdateSpeech;local failures=0
 RunSession.Fail=function(message)failures=failures+1;state='FINISHED';assert(message:find('injected speech failure'))end
@@ -1430,7 +1430,7 @@ end
 function MultiboardSetItemIcon(item)assert(not item.released);cellIcons=cellIcons+1 end
 damageFixture=rows
 `, [config, augments, 'src/30_gameplay/SurvivorStory.lua', uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 local build=SurvivorAugments.NewBuild('firebolt')
 state='RUNNING';SurvivorUI.UpdateDamageBoard(build,1,0,3,'normal');SurvivorUI.UpdateSpeech()
 local board=Internal('board','board')
@@ -1627,7 +1627,7 @@ SurvivorExpedition.UseAdvantage=function()return false end
 function GetUnitCurrentOrder()return 'attack'end
 function OrderId(order)return order end
 `, [config,metrics,augments,combat,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 local hero,build,units=NewCombat('orbitblade')
 CombatRun().stage=4
 local unit=EnemyAt(units,500,0,false);units[unit].boss=true
@@ -1649,7 +1649,7 @@ SurvivorCombat.Cleanup()
 
 suite('result summary separates progress, six weapon totals and rest guidance across tab switches', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 local build={weapons={},evolutions={}}
 for index,minutes in ipairs({3,4,5,5,5})do
     SurvivorUI.UpdateDamageBoard(build,index,0,3,'normal')
@@ -1679,7 +1679,7 @@ assert(rest.text=='' and info.text:find('종료 레벨 16',1,true) and damage.te
 
 suite('chapter journal navigation is reversible, bounded and independent of repeated tab clicks', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='FINISHED'
 local details={difficulty='보통',level=1,weapons={},trinkets={},stages={},journalChapters={
     {title='첫 수색',pages={'첫 장 요약','첫 장 대화'}},{title='두 번째 수색',pages={'둘째 장 요약','둘째 장 대화'}}}}
@@ -2132,7 +2132,7 @@ end
 
 suite('combat preparation preserves the live arena and requires a fresh click after interruption or replacement', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local completed,allowed=0,false
 local function Ready()completed=completed+1 end
 local function CanStart()return allowed end
@@ -2209,7 +2209,7 @@ SurvivorUI.HidePanel()
 
 suite('combat preparation errors detach callbacks and cleanup proceeds after timer native failures', presentationMocks,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local completed,failures=0,0
 RunSession.Fail=function(message)
     failures=failures+1;state='FINISHED';SurvivorUI.HidePanel();error(message)
@@ -2290,14 +2290,14 @@ local function Event(frame,event)
     end
     error('Missing pointer event')
 end
-SurvivorSetupUI.Init(function(kind)SurvivorSetupUI.ShowOptions(kind,kind=='TRINKET'and chosen or nil)end,
-    function(kind,id)
+SurvivorSetupUI.Init({open=function(kind)SurvivorSetupUI.ShowOptions(kind,kind=='TRINKET'and chosen or nil)end,
+    select=function(kind,id)
         -- Gameplay owns the hero too; it answers with the refreshed menu.
         if kind=='HERO' then heroSelects=heroSelects+1;SurvivorSetupUI.ShowMenu('normal','firebolt',chosen,id);return end
         assert(kind=='TRINKET');chosen=id;selects=selects+1
         SurvivorSetupUI.ShowMenu('normal','firebolt',chosen)
-    end,function()resets=resets+1;SurvivorSetupUI.ShowMenu('normal','firebolt',chosen)end,
-    function()starts=starts+1;if failStart then error('intentional start failure')end end)
+    end,reset=function()resets=resets+1;SurvivorSetupUI.ShowMenu('normal','firebolt',chosen)end,
+    start=function()starts=starts+1;if failStart then error('intentional start failure')end end})
 SurvivorSetupUI.ShowMenu(nil,nil,nil)
 local setupBlack=frames.AnyasLongNightSetupShade
 assert(setupBlack.alpha==255 and setupBlack.visible)

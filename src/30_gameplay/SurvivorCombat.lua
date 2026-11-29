@@ -28,7 +28,8 @@ do
     }
     -- Everything one run owns lives in this table: Init fills it, Cleanup drops it for a
     -- fresh NewRun(), and BeginStage resets its stage fields. The extracted combat modules
-    -- attach to the same table, so a new field needs no second reset list.
+    -- attach to the same table and keep their own state in it (sets, status), so a new
+    -- field needs no second reset list.
     local function NewRun()
         return {
             hero = nil, stats = nil, bounds = nil, difficulty = SurvivorConfig.difficulties.normal,
@@ -47,6 +48,8 @@ do
             ward = 0, wardUntil = 0, damageContext = nil, recentDamage = {}, stageEscapeUses = {},
             -- Hit pipeline flags for nested secondary/tag hits.
             hitSecondary = false, tagSecondary = false, shatterReady = 0,
+            -- Set counters and cooldowns (SurvivorCombatSets) and the status unit lists (SurvivorCombatStatus).
+            sets = Sets.NewState(), status = Status.NewState(),
         }
     end
     local run = NewRun()

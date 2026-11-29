@@ -234,7 +234,7 @@ do
             -- Universal modifier only; never a single weapon-specific example.
             local hero = selected.HERO
             local weapon = selected.WEAPON or SurvivorConfig.heroes[hero].startingWeapons[1]
-            return entry.name, entry.text .. "\n\n" .. SurvivorAugments.Preview(id, SurvivorAugments.NewBuild(weapon, nil, hero))
+            return entry.name, entry.text .. "\n\n" .. SurvivorAugmentsText.Preview(id, SurvivorAugments.NewBuild(weapon, nil, hero))
                 .. "\n\nLv.1로 보유하고 시작합니다."
         end
         return entry.name, SurvivorAugments.Description(id) .. "\n\nLv.1로 보유하고 시작합니다."
@@ -286,12 +286,17 @@ do
         BlzFrameSetText(startButton.text, startButton.ready and "|cffffcc00게임 시작|r" or "|cff888888게임 시작|r")
         BlzFrameSetText(status, startButton.ready and "준비 완료" or "무기·장신구·난이도를\n모두 선택하세요.")
     end
-    function SurvivorSetupUI.Init(onOpen, onSelect, onReset, onStart, isSummary, onToggleSummary)
+    -- actions: open(category), select(category, id), reset() and start() from the run owner,
+    -- and optionally isSummary()/toggleSummary() (the AnyasLongNight lookup only serves
+    -- isolated UI fixtures).
+    function SurvivorSetupUI.Init(actions)
         if root then return end
-        openCallback, selectCallback, resetCallback, startCallback = onOpen, onSelect, onReset, onStart
-        -- Injected by the run owner; the global lookup only serves isolated UI fixtures.
-        summaryCallback = isSummary or function() return AnyasLongNight.IsStorySummary() end
-        toggleSummaryCallback = onToggleSummary or function() return AnyasLongNight.ToggleStorySummary() end
+        for _, key in ipairs({"open", "select", "reset", "start"}) do
+            assert(type(actions[key]) == "function", "SurvivorSetupUI.Init needs the " .. key .. " action")
+        end
+        openCallback, selectCallback, resetCallback, startCallback = actions.open, actions.select, actions.reset, actions.start
+        summaryCallback = actions.isSummary or function() return AnyasLongNight.IsStorySummary() end
+        toggleSummaryCallback = actions.toggleSummary or function() return AnyasLongNight.ToggleStorySummary() end
         local parent = BlzGetFrameByName("ConsoleUIBackdrop", 0)
         if not SurvivorUtil.ValidFrame(parent) then parent = BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0) end
         -- Layout groups carry no mouse surface; only their actual buttons take input.

@@ -36,7 +36,7 @@ SurvivorStage.Cleanup()
 suite('actual intro, story and stage modules keep ambience ducked until both dialogue owners release it', stageMocks,
     [config,metrics,'src/30_gameplay/SurvivorStage.lua','src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
 SurvivorStage.Init({minX=-5000,minY=-5000,maxX=5000,maxY=5000});SurvivorStage.Apply(1)
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 local loop=soundHandles[1];state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',0,0,0);local completed=0
 SurvivorStory.ShowBriefing(hero,function()completed=completed+1 end)
 local owners=StageRun().dialogueAudioOwners
@@ -55,7 +55,7 @@ SurvivorStage.Cleanup()
 suite('actual story scenery survives completion, skip and replay until stage transition or run cleanup', stageMocks,
     [config,metrics,'src/30_gameplay/SurvivorStage.lua','src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
 SurvivorStage.Init({minX=-5000,minY=-5000,maxX=5000,maxY=5000})
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 state='STAGE_CLEAR';local hero=CreateUnit(0,'Uany',0,0,0);local completed=0
 local function Done()completed=completed+1 end
 local function Scenery()

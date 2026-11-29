@@ -98,9 +98,9 @@ SurvivorEquipment={UIRevision=function()return 1 end,PendingRewardCount=function
 `, [config,augments,'src/30_gameplay/SurvivorStory.lua',uiModules,
     'src/30_gameplay/SurvivorSetupUI.lua','src/30_gameplay/SurvivorLootUI.lua'], String.raw`
 local chosen,rerolled,excluded=0,0,0
-SurvivorUI.Init(function()chosen=chosen+1;SurvivorUI.HidePanel()end,function()end,
-    function()rerolled=rerolled+1 end,function()end,function()excluded=excluded+1 end)
-SurvivorSetupUI.Init(function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions({choose=function()chosen=chosen+1;SurvivorUI.HidePanel()end,
+    reroll=function()rerolled=rerolled+1 end,exclude=function()excluded=excluded+1 end}))
+SurvivorSetupUI.Init({open=function()end,select=function()end,reset=function()end,start=function()end})
 SurvivorLootUI.Init()
 local factors={FRAMEPOINT_CENTER={.5,.5},FRAMEPOINT_TOP={.5,1},FRAMEPOINT_BOTTOM={.5,0},
     FRAMEPOINT_TOPLEFT={0,1},FRAMEPOINT_BOTTOMLEFT={0,0},FRAMEPOINT_TOPRIGHT={1,1},
@@ -375,7 +375,7 @@ end
 GetLocalPlayer=function()return 12 end
 `,
     [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 local hidden=Internal('hud','hiddenFrames')
 assert(#hidden==12,'Cache all named top frames, the clock and minimap controls on every client')
 for _,frame in ipairs(hidden)do assert(frame.visible and frame.enabled,'Nonlocal initialization only acquires native handles')end
@@ -419,7 +419,7 @@ function BlzGetFrameByName(name,context)
     return lookup(name,context)
 end
 `, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 for i=1,5 do SurvivorUI.UpdateSpeech()end
 assert(frames.HSNotice and frames.HSEssentialHUD,'Missing optional resource handles must not interrupt map UI initialization')
 `);
@@ -444,7 +444,7 @@ function BlzFrameGetChild(frame,index)
     return value
 end
 `, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 for i=1,5 do TickTimers()end
 local expected='` + target + String.raw`'=='GameUI'and 0 or '` + target + String.raw`'=='clock parent'and 1 or 2
 assert(clockChildCalls==expected,'Stop descending the clock hierarchy immediately after an invalid frame')
@@ -469,7 +469,7 @@ function BlzFrameGetChild(frame,index)
     return child(frame,index)
 end
 `, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 for i=1,5 do TickTimers()end
 assert(clockChildCalls==` + childCalls + String.raw` and frames.NativeClock.visible)
 assert(#Internal('hud','hiddenFrames')==11 and not frames.UpperButtonBarFrame.visible)
@@ -480,7 +480,7 @@ for (const absent of ['BlzFrameGetChild', 'BlzFrameGetChildrenCount']) suite('ol
 NativeGameUI()
 ` + absent + String.raw`=nil
 `, [config,'src/30_gameplay/SurvivorStory.lua',uiModules], String.raw`
-SurvivorUI.Init(function()end,function()end,function()end,function()end,function()end)
+SurvivorUI.Init(UIActions())
 for i=1,5 do TickTimers()end
 assert(frames.NativeClock.visible and frames.NativeClockMinimapParent.visible)
 assert(#Internal('hud','hiddenFrames')==11 and not frames.ConsoleTopBar.visible,

@@ -134,7 +134,7 @@ do
                 SurvivorUtil.Present("bonus notice", SurvivorUI.Notify, "|cffffcc88소멸의 룬 · 주변 적 " .. count .. " 처치|r")
             elseif kind == "timeStop" then
                 SurvivorCombat.StopTime()
-                SurvivorUtil.Present("bonus notice", SurvivorUI.Notify, "|cff88ddff정지의 룬 · 적과 적 투사체 8초 정지|r")
+                SurvivorUtil.Present("bonus notice", SurvivorUI.Notify, string.format("|cff88ddff정지의 룬 · 적과 적 투사체 %g초 정지|r", config.timeStopDuration))
             end
         end)
         -- Purge kills run inside this pickup event; teardown waits for the session callback.
@@ -205,7 +205,7 @@ do
         if kind == "search" then
             SurvivorProgression.GrantRerolls(1)
         elseif kind == "risk" then
-            run.eventOffers = SurvivorEquipment.RollRiskReward()
+            run.eventOffers = SurvivorEquipmentRewards.RollRiskReward()
             -- A refusal means a failed pause hook already finished the run, or a kill in
             -- this step requested teardown; either way the risk reward is dropped.
             if not RunSession.BeginChoice() then run.eventOffers = nil; return end
@@ -249,7 +249,7 @@ do
             SurvivorStory.ShowInterlude(run.stage, run.hero, function()
                 if not InPhase(ticket, "interlude") then return end
                 run.transition = "reward"
-                run.gearOffers = SurvivorEquipment.RollBossReward()
+                run.gearOffers = SurvivorEquipmentRewards.RollBossReward()
                 SurvivorUI.ShowGearRewards(run.gearOffers, run.stage, ChooseGear)
             end)
         end)
@@ -498,10 +498,12 @@ do
         -- The solo arena remains fully visible during combat, pauses and stage changes.
         FogMaskEnable(false)
         FogEnable(false)
-        SurvivorUI.Init(SurvivorProgression.Choose, AnyasLongNight.Start, SurvivorProgression.Reroll, AnyasLongNight.NextStage,
-            SurvivorProgression.Exclude, AnyasLongNight.RetrySame, AnyasLongNight.CanRetrySame)
-        SurvivorSetupUI.Init(AnyasLongNight.OpenSetup, AnyasLongNight.SelectSetup, AnyasLongNight.ResetSetup, AnyasLongNight.BeginRun,
-            AnyasLongNight.IsStorySummary, AnyasLongNight.ToggleStorySummary)
+        SurvivorUI.Init({choose = SurvivorProgression.Choose, reroll = SurvivorProgression.Reroll,
+            exclude = SurvivorProgression.Exclude, restart = AnyasLongNight.Start, nextStage = AnyasLongNight.NextStage,
+            retrySame = AnyasLongNight.RetrySame, canRetrySame = AnyasLongNight.CanRetrySame})
+        SurvivorSetupUI.Init({open = AnyasLongNight.OpenSetup, select = AnyasLongNight.SelectSetup,
+            reset = AnyasLongNight.ResetSetup, start = AnyasLongNight.BeginRun,
+            isSummary = AnyasLongNight.IsStorySummary, toggleSummary = AnyasLongNight.ToggleStorySummary})
         SurvivorDebugCommands.Init({
             run = function() return run end, restart = AnyasLongNight.Start, startBoss = StartBoss,
             refreshBoard = function() RefreshDamageBoard() end,

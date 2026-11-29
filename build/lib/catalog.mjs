@@ -60,7 +60,7 @@ function loadRuntimeTooltipCatalog(snapshots, weapons) {
         lua.lua_setglobal(state,to_luastring('EmitItemTooltip'));
         const chunks = [['catalog natives','function FourCC(value)return value end\nALICE_Config={MIN_INTERVAL=.02}'],
             ['talents',talentLua(loadTalentCatalog(snapshots))]];
-        for (const name of ['src/00_bootstrap/SurvivorConfig.lua','src/00_bootstrap/SurvivorUtil.lua','src/20_system/SurvivorAugmentsData.lua','src/20_system/SurvivorAugments.lua',
+        for (const name of ['src/00_bootstrap/SurvivorConfig.lua','src/00_bootstrap/SurvivorUtil.lua','src/20_system/SurvivorAugmentsData.lua','src/20_system/SurvivorStats.lua','src/20_system/SurvivorAugments.lua','src/20_system/SurvivorAugmentsText.lua',
             ...(weapons ? [] : ['src/20_system/SurvivorEquipmentData.lua','src/20_system/SurvivorEquipment.lua'])]) {
             const absolute = path.join(root,name), bytes = fs.readFileSync(absolute);
             if(snapshots.has(absolute))assert.deepEqual(snapshots.get(absolute),bytes,'Tooltip source changed: '+name);
@@ -73,12 +73,12 @@ for id,weapon in pairs(SurvivorConfig.weapons)do
     for level=1,SurvivorConfig.growthMaxLevel do
         build.levels[id]=level;SurvivorAugments.Recalculate(build)
         local name=SurvivorAugments.Get(id).name..' · '..(level==SurvivorConfig.growthMaxLevel and 'MAX' or 'Lv.'..level)
-        EmitItemTooltip(raw..':'..level,name,SurvivorAugments.OwnedTooltip(id,build),SurvivorAugments.Get(id).icon)
+        EmitItemTooltip(raw..':'..level,name,SurvivorAugmentsText.OwnedTooltip(id,build),SurvivorAugments.Get(id).icon)
     end
 end
 ` : String.raw`
 for id,raw in pairs(SurvivorConfig.trinketRawcodes)do
-    EmitItemTooltip(raw,SurvivorAugments.Get(id).name,SurvivorAugments.OwnedTooltip(id,SurvivorAugments.NewBuild('firebolt',id)))
+    EmitItemTooltip(raw,SurvivorAugments.Get(id).name,SurvivorAugmentsText.OwnedTooltip(id,SurvivorAugments.NewBuild('firebolt',id)))
 end
 for _,entry in ipairs(SurvivorEquipment.Catalog())do
     EmitItemTooltip(entry.id,SurvivorEquipment.Name(entry.id),SurvivorEquipment.Describe(entry.id,{}),entry.icon,entry.base)

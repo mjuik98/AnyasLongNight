@@ -295,7 +295,7 @@ const map = openMap(original), old = map.read('war3map.lua').toString('utf8');
     assert.equal(parseObjectData(inline.get('war3mapSkin.w3t'),'item').tables.flat().find(row=>row.newId==='He05')
         .fields.find(field=>field.id==='utub').value,'피해 +10%|n풍미 문장');
     verifyPreserved(original,map.replace(prepared.entries),[...prepared.entries.keys()]);
-    assert.equal(snapshots.size,10); // Config, Util, both catalog data files, Augments, Equipment, talents and map inputs.
+    assert.equal(snapshots.size,12); // Config, Util, both catalog data files, Stats, Augments, AugmentsText, Equipment, talents and map inputs.
     console.log('PASS requested talent categories and item tooltip cleanup preserve stats, flavor, unrelated data and repeated builds');
 }
 {

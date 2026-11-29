@@ -14,7 +14,7 @@ for _,id in ipairs(putressEvolutions)do
     local build=SurvivorAugments.NewBuild(weapon,nil,'putress')
     build.levels[weapon]=SurvivorConfig.growthMaxLevel;SurvivorAugments.Recalculate(build)
     assert(SurvivorAugments.CanChoose(id,build));SurvivorAugments.Apply(id,build)
-    assert(SurvivorAugments.OwnedTooltip(weapon,build):find(entry.name,1,true))
+    assert(SurvivorAugmentsText.OwnedTooltip(weapon,build):find(entry.name,1,true))
 end
 assert(count==24)
 local function Evolved(weapon,id)
@@ -39,8 +39,8 @@ local hero,build=NewCombat("firebolt")
 local positions={}
 function BlzSetAbilityPosX(id,x) positions[id]=positions[id]or{};positions[id].x=x end
 function BlzSetAbilityPosY(id,y) positions[id]=positions[id]or{};positions[id].y=y end
-local calls=0;local original=SurvivorAugments.OwnedTooltip
-SurvivorAugments.OwnedTooltip=function(...) calls=calls+1;return original(...) end
+local calls=0;local original=SurvivorAugmentsText.OwnedTooltip
+SurvivorAugmentsText.OwnedTooltip=function(...) calls=calls+1;return original(...) end
 SurvivorNativeLoadout.Init(hero,build);assert(calls==1)
 for i=1,200 do SurvivorNativeLoadout.Refresh() end
 assert(calls==1,"Unchanged descriptions regenerated")
@@ -131,22 +131,22 @@ for _,id in ipairs(SurvivorConfig.startingTrinkets)do
     for level=1,SurvivorConfig.growthMaxLevel do
         if level>1 then SurvivorAugments.Apply(id,build,hero);SurvivorNativeLoadout.Refresh()end
         local item=hero.inventory[1]
-        local expected=SurvivorAugments.OwnedTooltip(id,build):gsub('\n','|n')
+        local expected=SurvivorAugmentsText.OwnedTooltip(id,build):gsub('\n','|n')
         assert(item.description==expected and item.extended==expected and item.charges==level)
         assert(not expected:find('단독 기준')and not expected:find('합산')and not expected:find('|cffaaaaaa'))
         assert(item.droppable==false and item.pawnable==false,'Description cleanup must retain item restrictions')
         if id=='haste'then assert(expected==string.format('모든 무기 쿨다운 -%.1f%%',(1-1/(1+level*.1))*100))end
         if id=='multicast'then assert(expected:find('추가 공격 피해',1,true))end
-        assert(SurvivorAugments.Preview(id,SurvivorAugments.NewBuild('firebolt')):find('→',1,true))
+        assert(SurvivorAugmentsText.Preview(id,SurvivorAugments.NewBuild('firebolt')):find('→',1,true))
     end
     local item=hero.inventory[1];hero.inventory[1]=nil;RemoveItem(item);hero.paused=true
     SurvivorNativeLoadout.Refresh();assert(hero.inventory[1]==nil and build.levels[id]==SurvivorConfig.growthMaxLevel)
     hero.paused=false;SurvivorNativeLoadout.Refresh()
     assert(hero.inventory[1]~=item and hero.inventory[1].charges==SurvivorConfig.growthMaxLevel)
-    assert(hero.inventory[1].description==SurvivorAugments.OwnedTooltip(id,build):gsub('\n','|n'))
+    assert(hero.inventory[1].description==SurvivorAugmentsText.OwnedTooltip(id,build):gsub('\n','|n'))
     SurvivorNativeLoadout.Cleanup();build=SurvivorAugments.NewBuild('firebolt',id)
     SurvivorNativeLoadout.Init(hero,build);assert(hero.inventory[1].charges==1)
-    assert(hero.inventory[1].description==SurvivorAugments.OwnedTooltip(id,build):gsub('\n','|n'))
+    assert(hero.inventory[1].description==SurvivorAugmentsText.OwnedTooltip(id,build):gsub('\n','|n'))
     SurvivorNativeLoadout.Cleanup()
 end
 `);
@@ -162,7 +162,7 @@ end
 local ids=Internal('loadout','weapons')
 local function Check(id,build)
     local level=build.levels[id];local text=weaponText[ids[id]..':'..(level-1)]
-    assert(text==SurvivorAugments.OwnedTooltip(id,build):gsub('\n','|n'))
+    assert(text==SurvivorAugmentsText.OwnedTooltip(id,build):gsub('\n','|n'))
     assert(not text:find('자동 적용')and not text:find('레벨업 선택으로 강화')and not text:find('|cffaaaaaa'))
     assert(text:find('쿨다운',1,true)and text:find('피해',1,true),'Keep current numerical combat information')
     if id=='chainlightning'then assert(text:find('전이마다 피해 -15%',1,true))end
@@ -198,7 +198,7 @@ for _,evolution in ipairs(allEvolutions)do
     Check(entry.weapon,build)
     assert(weaponText[ids[entry.weapon]..':'..(SurvivorConfig.growthMaxLevel-1)]:find(entry.text,1,true),'Keep every evolution effect and condition')
     assert(BlzGetAbilityTooltip(ids[entry.weapon])==entry.name..' · 진화')
-    assert(SurvivorAugments.Preview(evolution,build)=='진화 선택 후 변경 불가')
+    assert(SurvivorAugmentsText.Preview(evolution,build)=='진화 선택 후 변경 불가')
     SurvivorNativeLoadout.Cleanup()
 end
 `);
@@ -216,7 +216,7 @@ local build=At('firebolt',1)
 SurvivorAugments.SetEquipmentBonuses(build,{gear={all={damagePct=.2,speedPct=.1},firebolt={damagePct=.1,extraProjectiles=2}}},hero)
 SurvivorAugments.SetTalents(build,{[1]='Ht1A',[2]='Ht2A',[4]='Ht4C'},hero)
 local stats,revision=build.stats,build.revision
-local text=Plain(SurvivorAugments.Preview('firebolt',build))
+local text=Plain(SurvivorAugmentsText.Preview('firebolt',build))
 assert(not text:find('\n',1,true) and text:find('(+25%)',1,true),'Level 1 to 2 changes only damage')
 assert(not text:find('투사체 수',1,true) and not text:find('쿨다운',1,true))
 assert(build.stats==stats and build.revision==revision and build.levels.firebolt==1,'Preview must not modify the build')
@@ -224,28 +224,28 @@ local a,b=text:match('피해 ([%d.]+) → ([%d.]+)')
 assert(math.abs(tonumber(a)-stats.weapons.firebolt.damage)<.051)
 SurvivorAugments.Apply('firebolt',build,hero)
 assert(math.abs(tonumber(b)-build.stats.weapons.firebolt.damage)<.051,'The displayed result must equal the actual upgrade with talents and gear')
-text=Plain(SurvivorAugments.Preview('firebolt',build))
+text=Plain(SurvivorAugmentsText.Preview('firebolt',build))
 assert(text:find('투사체 수 3 → 4',1,true),'Level 2 to 3 also grants a projectile')
 SurvivorAugments.SetEquipmentBonuses(build,{gear={firebolt={extraProjectiles=20}}},hero)
-assert(not SurvivorAugments.Preview('firebolt',build):find('투사체 수',1,true),'A capped projectile count is unchanged')
-text=SurvivorAugments.Preview('flamefield',At('flamefield',1))
+assert(not SurvivorAugmentsText.Preview('firebolt',build):find('투사체 수',1,true),'A capped projectile count is unchanged')
+text=SurvivorAugmentsText.Preview('flamefield',At('flamefield',1))
 assert(not text:find('범위',1,true) and not text:find('지속',1,true))
-assert(SurvivorAugments.Preview('flamefield',At('flamefield',2)):find('범위',1,true))
-assert(SurvivorAugments.Preview('flamefield',At('flamefield',3)):find('지속 시간',1,true))
-text=Plain(SurvivorAugments.Preview('plaguedart',At('plaguedart',2)))
+assert(SurvivorAugmentsText.Preview('flamefield',At('flamefield',2)):find('범위',1,true))
+assert(SurvivorAugmentsText.Preview('flamefield',At('flamefield',3)):find('지속 시간',1,true))
+text=Plain(SurvivorAugmentsText.Preview('plaguedart',At('plaguedart',2)))
 assert(text:find('중독 2스택/타격 → 3스택/타격',1,true) and not text:find('최대 관통',1,true))
-text=Plain(SurvivorAugments.Preview('banshee',At('banshee',6)))
+text=Plain(SurvivorAugmentsText.Preview('banshee',At('banshee',6)))
 assert(text:find('소환 수 1 → 2',1,true) and not text:find('공격 간격',1,true) and not text:find('지속',1,true))
 local multi=SurvivorAugments.NewBuild('firebolt','multicast')
-text=Plain(SurvivorAugments.Preview('multicast',multi))
+text=Plain(SurvivorAugmentsText.Preview('multicast',multi))
 assert(text:find('추가 공격 피해',1,true) and not text:find('\n',1,true),'Unchanged helper count must not be repeated')
 for id,weapon in pairs(SurvivorConfig.weapons)do
     local fresh=At(id,0)
-    text=Plain(SurvivorAugments.Preview(id,fresh))
+    text=Plain(SurvivorAugmentsText.Preview(id,fresh))
     assert(text:find('피해',1,true) and text:find('쿨다운',1,true) and not text:find('→',1,true),'New weapons show current core performance: '..id)
     for level=1,6 do
         local owned=At(id,level)
-        text=Plain(SurvivorAugments.Preview(id,owned))
+        text=Plain(SurvivorAugmentsText.Preview(id,owned))
         assert(text:find('피해',1,true) and text:find('→',1,true),'All weapon upgrades show their damage change: '..id)
         for line in text:gmatch('[^\n]+')do
             local before,after=line:match('([%d.]+)[^%d]* → ([%d.]+)')

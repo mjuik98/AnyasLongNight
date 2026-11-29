@@ -2,40 +2,8 @@
 -- Tile IDs are also registered in the packaged war3map.w3e palette.
 SurvivorStage = {}
 do
-    local themes = {
-        {name = "스트라솔름 폐허", mission = "무너진 외곽 묘지에서 스컬지 무리를 벗어난 발자국을 찾으세요.", landmark = "무너진 외곽 묘지 입구",
-            hint = "발자국 세 곳을 따라가면 첫 보스 공격을 더 일찍 알아챌 수 있습니다.\n2분에 보스 등장 · 제한 시간 3분", tiles = {"Ldro", "Ldrt", "Lgrd", "Lrok"}, blight = true, light = "Lordaeron", hour = 19,
-            sound = [[Sound\Ambient\WindLoopStereo.wav]],
-            color = {180, 220, 185}, warning = {255, 80, 40},
-            melee = [[Units\Undead\Ghoul\Ghoul.mdl]], ranged = [[Units\Creeps\SkeletonArcher\SkeletonArcher.mdl]],
-            boss = [[Units\Undead\Abomination\Abomination.mdl]]},
-        {name = "불타는 스트라솔름", mission = "아직 불타는 시가지에서 식은 담장 가장자리를 따라 발자국을 쫓으세요.", landmark = "불탄 시가지의 잔해",
-            hint = "가까운 양옆 통로에서 주기적으로 불길이 솟습니다. 위쪽 우회로의 흔적을 따라가 보세요.\n밝은 원은 공격 예고 · 장식용 불길은 피해 없음", tiles = {"Ddrt", "Ldrt", "Ddkr", "Dlvc"}, light = "Lordaeron", hour = 22,
-            sound = [[Sound\Ambient\DoodadEffects\BlueFireBurstLoop.wav]],
-            color = {255, 165, 100}, warning = {70, 230, 255},
-            melee = [[Units\Undead\Ghoul\Ghoul.mdl]], ranged = [[Units\Undead\SkeletonMage\SkeletonMage.mdl]],
-            boss = [[Units\Undead\Abomination\Abomination.mdl]], burningBoss = true},
-        {name = "스트라솔름 납골당", mission = "서리 낀 납골당에서 새어 나오는 냉기를 헤치고, 발자국이 멈춘 문의 빗장을 살피세요.", landmark = "얼어붙은 납골당 문",
-            hint = "무너진 석관 뒤에서 원거리 사선을 끊으세요. 빗장 조사는 자리를 떠나도 진행도가 유지됩니다.\n첫 파동을 피할 틈을 확보하세요 · 공중 적 주의", tiles = {"Nsnw", "Nice", "Nsnr"}, light = "Lordaeron", hour = 0, weather = "SNls",
-            sound = [[Sound\Ambient\BattleNetWindStereoLoop1.wav]],
-            color = {145, 200, 255}, warning = {255, 80, 30},
-            melee = [[Units\Creeps\Revenant\Revenant.mdl]], ranged = [[Units\Undead\Necromancer\Necromancer.mdl]],
-            boss = [[Units\Creeps\Revenant\Revenant.mdl]]},
-        {name = "로데론 수도 성문", mission = "성문 앞 스컬지 수색대의 검문소를 돌파하고, 그들보다 먼저 흔적의 주인을 쫓으세요.", landmark = "성문 앞 수색대 검문소",
-            hint = "연결된 길목으로 포위를 벗어나세요. 전령의 명령서를 회수하면 첫 지원 요청을 막을 수 있습니다.\n추적대장은 주기적으로 지원병을 부릅니다.", tiles = {"Ybtl", "Yrtl", "Ldrt", "Lrok"}, light = "Dalaran", hour = 2, weather = "RAlr",
-            sound = [[Sound\Ambient\RainAmbience.wav]],
-            color = {170, 190, 235}, warning = {255, 180, 40},
-            melee = [[Units\Undead\Skeleton\Skeleton.mdl]], ranged = [[Units\Creeps\SkeletonArcher\SkeletonArcher.mdl]],
-            flying = [[Units\Undead\Banshee\Banshee.mdl]],
-            boss = [[Units\Creeps\RevenantOfTheWaves\RevenantOfTheWaves.mdl]]},
-        {name = "로데론 수도 하수구", mission = "사슬의 감시자를 처치하고 퓨트리스와 하수구의 마지막 봉쇄를 넘으세요.", landmark = "사슬로 막힌 하수구 관문",
-            hint = "외곽 봉인 세 곳을 풀면 첫 사슬 봉쇄의 중앙 줄이 사라집니다.\n중앙은 넓은 결전 공간 · 돌진·파동·사슬·십자 공격에 대비하세요.", tiles = {"Xbtl", "Ddkr", "Lrok", "Dlvc"}, blight = true, light = "Dalaran", hour = 4,
-            sound = [[Sound\Ambient\DoodadEffects\CityScapeMagicRunesLoop1.wav]],
-            color = {190, 165, 225}, warning = {255, 190, 60},
-            melee = [[Units\Undead\Skeleton\Skeleton.mdl]], ranged = [[Units\Undead\Necromancer\Necromancer.mdl]],
-            flying = [[Units\Undead\Banshee\Banshee.mdl]],
-            boss = [[Units\Undead\HeroLich\HeroLich.mdl]]},
-    }
+    -- Stage content (names, texts, tiles, ambience, unit models) lives in SurvivorStageData.
+    local themes = SurvivorStageData.stages
     for i, theme in ipairs(themes) do
         theme.ids = {melee = FourCC("sm0" .. i), ranged = FourCC("sr0" .. i), flying = FourCC("sf0" .. i), boss = FourCC("sb0" .. i)}
         theme.flying = theme.flying or [[Units\Undead\Gargoyle\Gargoyle.mdl]]
@@ -90,9 +58,7 @@ do
     local bone = [[Doodads\Northrend\Props\North_Bones\North_Bones]]
     local broken = [[Doodads\Ashenvale\Structures\AshenBrokenColumn\AshenBrokenColumn]]
     local rubble = [[Doodads\Ruins\Rocks\CliffRubble_Single\CliffRubble_Single]]
-    local footprint = [[Objects\Spawnmodels\Other\IllidanFootprint\IllidanSpawnFootPrint0.mdl]]
-    local cart = [[Doodads\LordaeronSummer\Props\HayCart\HayCart.mdl]]
-    local vial = [[Objects\InventoryItems\PotionGreen\PotionGreen.mdl]]
+    local footprint, cart, vial = SurvivorStageData.models.footprint, SurvivorStageData.models.transport, SurvivorStageData.models.supply
     local pools = {
         {grave .. "0.mdl", grave .. "1.mdl", grave .. "3.mdl", broken .. "1.mdl", bone .. "2.mdl"},
         {rock .. "1.mdl", rock .. "4.mdl", rubble .. "0.mdl", rubble .. "2.mdl", bone .. "4.mdl"},
@@ -470,7 +436,7 @@ do
         for i = 1, search.count do
             local angle = search.angles and search.angles[i]
                 or math.pi / 4 + (index - 1) * math.pi / 2 + (i - 1) * 0.85
-            local point = search.landmark and SurvivorStage.LandmarkApproach(points)
+            local point = search.mode == "study" and SurvivorStage.LandmarkApproach(points)
                 or SurvivorStage.FindPoint(angle, search.distance or 650 + (i - 1) * 200, points)
             if point then points[#points + 1] = point end
         end

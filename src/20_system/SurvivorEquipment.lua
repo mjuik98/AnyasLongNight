@@ -79,7 +79,6 @@ do
     local run = NewRun()
     -- Map-lifetime: the UI revision only grows, so a cached render never matches a new run.
     local uiRevision = 0
-    local HelpfulBossIndex
     local pickupNames = {"전체", "희귀 이상", "영웅만", "끔"}
     local rarityRank = {common = 1, rare = 2, epic = 3}
     local function TouchUI() uiRevision = uiRevision + 1 end
@@ -116,95 +115,7 @@ do
             set and ((set.tag and SurvivorAugments.AttackTag(set.tag) or ElementTag(set.weapons[1])) .. " " .. set.name .. "\n" .. table.concat(thresholds, "·") .. " 세트 효과\n"
                 .. "연계: " .. table.concat(linked, "·")) or "단품 장비 · 세트 없음"
     end
-    local function RollRarity(elite, bossReward)
-        local roll = GetRandomInt(1, 100)
-        if bossReward then return roll <= 25 + 10 * (run.currentStage - 1) and "epic" or "rare" end
-        if elite then return roll <= 10 + 5 * (run.currentStage - 1) and "epic" or "rare" end
-        if roll <= 2 + 2 * (run.currentStage - 1) then return "epic" end
-        if roll <= 20 + 10 * (run.currentStage - 1) then return "rare" end
-        return "common"
-    end
-    -- Drops and rewards come from shared gear plus the current hero's own gear.
-    local function ForHero(entry)
-        return entry.hero == nil or entry.hero == (run.build and run.build.hero or SurvivorConfig.defaultHero)
-    end
-    SurvivorEquipment.ForHero = function(id) return byId[id] ~= nil and ForHero(byId[id]) end
-    function SurvivorEquipment.FitsBuild(id)
-        local entry = byId[id]
-        if not entry or not run.build then return false end
-        for _, weapon in ipairs(run.build.weapons) do
-            if entry.bonuses[weapon] then return true end
-            if entry.set then
-                for _, member in ipairs(sets[entry.set].weapons) do if member == weapon then return true end end
-            end
-        end
-        return false
-    end
-    local function WeightedChoice(pool)
-        local total, weights = 0, {}
-        for i, value in ipairs(pool) do
-            local entry = type(value) == "number" and catalog[value] or byId[value]
-            local weight = SurvivorEquipment.FitsBuild(entry.id) and 3 or 1
-            if entry.set and not run.equippedIds[entry.id] then
-                local count = 0
-                for _, piece in ipairs(sets[entry.set].pieces) do if run.equippedIds[piece] then count = count + 1 end end
-                local tiers = sets[entry.set].tiers
-                if count > 0 and count < tiers[#tiers].count then weight = weight * 2 end
-            end
-            total, weights[i] = total + weight, weight
-        end
-        local roll = GetRandomInt(1, total)
-        for i, weight in ipairs(weights) do
-            roll = roll - weight
-            if roll <= 0 then return pool[i] end
-        end
-    end
-    local function RollIndex(elite, bossReward, excluded, relevant)
-        local rarity, candidates = RollRarity(elite, bossReward), {}
-        for i, entry in ipairs(catalog) do
-            if entry.rarity == rarity and ForHero(entry) and not (excluded and excluded[entry.id])
-                and (not relevant or SurvivorEquipment.FitsBuild(entry.id)) then candidates[#candidates + 1] = i end
-        end
-        -- A guaranteed related choice stays rare or better even if a tier has no match.
-        if relevant and #candidates == 0 then
-            for i, entry in ipairs(catalog) do
-                if entry.rarity ~= "common" and ForHero(entry) and not (excluded and excluded[entry.id])
-                    and SurvivorEquipment.FitsBuild(entry.id) then candidates[#candidates + 1] = i end
-            end
-        end
-        assert(#candidates > 0, "Empty equipment rarity pool")
-        return WeightedChoice(candidates)
-    end
-    function SurvivorEquipment.RollBossReward()
-        local offers, excluded = {}, {}
-        for i = 1, 3 do
-            local entry = catalog[i == 1 and run.build ~= nil and HelpfulBossIndex() or RollIndex(false, true, excluded)]
-            offers[i], excluded[entry.id] = entry.id, true
-        end
-        return offers
-    end
-    function SurvivorEquipment.RollRiskReward()
-        local offers, used = {}, {}
-        for slot = 1, 3 do
-            local chance = SurvivorConfig.encounters[run.currentStage].riskReward.epicChance
-            local tier = chance >= 100 and "epic" or (GetRandomInt(1, 100) <= chance and "epic" or "rare")
-            local pool = {}
-            for _, entry in ipairs(catalog) do
-                if entry.rarity == tier and ForHero(entry) and not used[entry.id]
-                    and (slot ~= 1 or SurvivorEquipment.FitsBuild(entry.id)) then pool[#pool + 1] = entry.id end
-            end
-            if #pool == 0 then
-                for _, entry in ipairs(catalog) do
-                    if entry.rarity == tier and ForHero(entry) and not used[entry.id] then pool[#pool + 1] = entry.id end
-                end
-            end
-            assert(#pool > 0, "Missing risk reward candidates")
-            local id = WeightedChoice(pool)
-            offers[slot], used[id] = id, true
-        end
-        return offers
-    end
-
+    -- Drop rarity, offer weights and boss/risk rewards live in SurvivorEquipmentRewards.
     local function Entry(item)
         return item ~= nil and byType[GetItemTypeId(item)] or nil
     end
@@ -299,25 +210,6 @@ do
         end
         return sources, equipped
     end
-    -- Pure previews never equip items or mutate the hero/build.
-    local function PreviewBonuses(entries)
-        local bonuses, counts, seen = {}, {}, {}
-        local function Add(source)
-            for scope, values in pairs(source) do
-                bonuses[scope] = bonuses[scope] or {}
-                for key, value in pairs(values) do bonuses[scope][key] = (bonuses[scope][key] or 0) + value end
-            end
-        end
-        for _, entry in ipairs(entries) do
-            Add(entry.bonuses)
-            if entry.set and not seen[entry.id] then counts[entry.set] = (counts[entry.set] or 0) + 1 end
-            seen[entry.id] = true
-        end
-        for id, set in pairs(sets) do
-            for _, tier in ipairs(set.tiers) do if (counts[id] or 0) >= tier.count then Add(tier.bonuses) end end
-        end
-        return bonuses, counts
-    end
     -- Shared by runtime tooltips and the object-data description. Only equipped gear counts.
     function SurvivorEquipment.Describe(id, equipped)
         local entry = byId[id]
@@ -376,34 +268,11 @@ do
         for i = 0, UnitInventorySize(run.hero) - 1 do Add(UnitItemInSlot(run.hero, i)) end
         return list
     end
-    -- Rank only the first boss card, after the existing rarity roll. Compare pure
-    -- derived stats so cooldown caps and evolution conversions match real combat.
-    -- Compared fields per engine; "-" marks a field where lower is better.
-    -- The stats a boss reward should improve: hero vitals, then each owned weapon's
-    -- engine rewardFields (SurvivorConfig.weaponEngines).
-    local function RewardValues(stats)
-        local values = {stats.equipmentLife, stats.moveSpeed, stats.regeneration}
-        for _, weapon in ipairs(run.build.weapons) do
-            local source = stats.weapons[weapon]
-            for _, field in ipairs(SurvivorConfig.weaponEngines[SurvivorConfig.weapons[weapon].engine].rewardFields) do
-                local lower = field:sub(1, 1) == "-"
-                local value = source[lower and field:sub(2) or field] or 0
-                values[#values + 1] = lower and -value or value
-            end
-        end
-        return values
-    end
-    HelpfulBossIndex = function()
-        local rarity, pool = RollRarity(false, true), {}
-        for index, entry in ipairs(catalog) do
-            if entry.rarity == rarity and ForHero(entry) and SurvivorEquipment.FitsBuild(entry.id) then pool[#pool + 1] = index end
-        end
-        if #pool == 0 then
-            for index, entry in ipairs(catalog) do
-                if entry.rarity ~= "common" and ForHero(entry) and SurvivorEquipment.FitsBuild(entry.id) then pool[#pool + 1] = index end
-            end
-        end
-        assert(#pool > 0, "Empty related boss reward pool")
+    -- What SurvivorEquipmentRewards reads of this run: the build, the stage and the equipped catalog ids.
+    function SurvivorEquipment.RewardState() return run.build, run.currentStage, run.equippedIds end
+    -- The reward view of the hero's gear: catalog ids held (equipped, bagged, carried or a pending
+    -- reward) and the catalog entries in the equipment slots.
+    function SurvivorEquipment.HeldGear()
         local held, entries = {}, {}
         for _, item in ipairs(HeldItems()) do held[Entry(item).id] = true end
         for item, record in pairs(run.owned) do
@@ -413,52 +282,7 @@ do
             local entry = Entry(item)
             if entry then entries[#entries + 1] = entry end
         end
-        local beforeBonuses, beforeCounts = PreviewBonuses(entries)
-        local before = RewardValues(SurvivorAugments.PreviewEquipment(run.build, {reward = beforeBonuses}))
-        local best, choices = -1, {}
-        for _, index in ipairs(pool) do
-            local candidate, positions = catalog[index], {}
-            for i, entry in ipairs(entries) do if entry.slot == candidate.slot then positions[#positions + 1] = i end end
-            if #positions < (candidate.slot == "Ring" and 2 or 1) then positions[#positions + 1] = #entries + 1 end
-            local priority = 0
-            for _, position in ipairs(positions) do
-                local afterEntries = {}
-                for i, entry in ipairs(entries) do afterEntries[i] = entry end
-                afterEntries[position] = candidate
-                local afterBonuses, afterCounts = PreviewBonuses(afterEntries)
-                local after = RewardValues(SurvivorAugments.PreviewEquipment(run.build, {reward = afterBonuses}))
-                local improves, loses, activates, breaksSet = false, false, false, false
-                for i, value in ipairs(after) do
-                    if value > before[i] + 0.0001 then improves = true end
-                    if value < before[i] - 0.0001 then loses = true end
-                end
-                for setId, set in pairs(sets) do
-                    for _, tier in ipairs(set.tiers) do
-                        local was, nextActive = (beforeCounts[setId] or 0) >= tier.count, (afterCounts[setId] or 0) >= tier.count
-                        if was and not nextActive then breaksSet = true end
-                        if not was and nextActive and setId == candidate.set then activates = true end
-                    end
-                end
-                local tiers = candidate.set and sets[candidate.set].tiers
-                local missing = tiers and (beforeCounts[candidate.set] or 0) > 0
-                    and (beforeCounts[candidate.set] or 0) < tiers[#tiers].count
-                    and (afterCounts[candidate.set] or 0) > (beforeCounts[candidate.set] or 0)
-                local rank = 0
-                if not breaksSet then
-                    if activates and not loses then rank = 5
-                    elseif improves and not loses then rank = missing and 4 or 3
-                    elseif missing then rank = 2
-                    elseif improves then rank = 1 end
-                end
-                priority = math.max(priority, rank)
-            end
-            -- Prefer a new useful item, then a useful second copy (e.g. a ring),
-            -- before an unowned item that offers no improvement to this build.
-            local score = priority > 0 and (held[candidate.id] and 10 or 20) + priority or (held[candidate.id] and 0 or 1)
-            if score > best then best, choices = score, {index}
-            elseif score == best then choices[#choices + 1] = index end
-        end
-        return choices[GetRandomInt(1, #choices)]
+        return held, entries
     end
     function SurvivorEquipment.PendingRewardCount()
         local count = 0
@@ -721,7 +545,7 @@ do
         if not pendingReward and ground >= SurvivorConfig.equipmentGroundLimit and oldest then
             run.owned[oldest], run.locked[oldest], run.tooltipDirty[oldest], run.tooltipCache[oldest] = nil, nil, nil, nil; RemoveItem(oldest)
         end
-        local entry = catalog[catalogIndex or RollIndex(false, false)]
+        local entry = catalog[catalogIndex or SurvivorEquipmentRewards.RollDrop(false)]
         assert(entry ~= nil, "Unknown equipment catalog index")
         local item = CreateItem(FourCC(entry.id), x, y)
         assert(item ~= nil and GetItemTypeId(item) == FourCC(entry.id), "Missing equipment objects: import assets/war3map.w3t")
@@ -751,7 +575,7 @@ do
     function SurvivorEquipment.OnKill(dead, elite)
         run.dryKills = run.dryKills + 1
         if elite or run.dryKills >= SurvivorConfig.equipmentPityKills or GetRandomReal(0, 1) < SurvivorConfig.equipmentDropChance then
-            SurvivorEquipment.DropAt(GetUnitX(dead), GetUnitY(dead), RollIndex(elite, false))
+            SurvivorEquipment.DropAt(GetUnitX(dead), GetUnitY(dead), SurvivorEquipmentRewards.RollDrop(elite))
             run.dryKills = 0
         end
     end

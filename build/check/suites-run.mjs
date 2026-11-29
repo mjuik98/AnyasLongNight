@@ -7,7 +7,8 @@ function ALICE_DisableCallback() periodic=nil end
 function ALICE_Halt() halted=true end
 function ALICE_Resume() halted=false end
 OnInit={final=function() end}
-SurvivorEquipment={PrepareRest=function() restCalls=restCalls+1 end,RollBossReward=function() return {"reward"} end}
+SurvivorEquipment={PrepareRest=function() restCalls=restCalls+1 end}
+SurvivorEquipmentRewards={RollBossReward=function() return {"reward"} end}
 SurvivorInventoryPause={Cleanup=function() inventoryStops=inventoryStops+1 end}
 SurvivorUI={UpdateDamageBoard=function() end,UpdateExpedition=function() end,
     ShowGearRewards=function() rewards=rewards+1 end}
@@ -749,7 +750,7 @@ local procVisual=Internal('sets','ProcVisual')
 SetInternal('sets','ProcVisual',function()error('injected proc failure')end)
 Burst(units,build)
 assert(not pcall(FlushRunSession),'The injected failure surfaces once the deferred request is consumed')
-assert(Internal('sets','inStatusProc')==false,'A failed proc must release the reentry guard')
+assert(CombatRun().sets.inStatusProc==false,'A failed proc must release the reentry guard')
 SetInternal('sets','ProcVisual',procVisual)
 now=20
 assert(Burst(units,build),'Status-death set effects keep working after a failed proc')
@@ -967,7 +968,7 @@ assert(kills==1,'A failed death proc must not cancel the kill reward')
 assert(#failures==0 and not RunSession.IsRunning(),'A death-event failure is deferred, never raised inside the hit loop')
 FlushRunSession()
 assert(#failures==1 and failures[1]:find('injected proc failure'),'The proc failure reaches RunSession.Fail')
-assert(Internal('sets','inStatusProc')==false,'The status-death guard is released')
+assert(CombatRun().sets.inStatusProc==false,'The status-death guard is released')
 -- Hero damage: Debug.try would only print; the run owner must hear about it.
 local hero=CombatRun().hero
 local risk=SurvivorExpedition.RiskActive
@@ -1517,7 +1518,7 @@ for _,case in ipairs({{weapon='firebolt',hero='anya'},{weapon='deathcoil',hero='
     expected[#expected+1]='공용'
     Same(SurvivorEquipment.CleanupFamilies(),expected)
     for _,entry in ipairs(SurvivorEquipment.Catalog())do
-        if SurvivorEquipment.ForHero(entry.id)then
+        if SurvivorEquipmentRewards.ForHero(entry.id)then
             local family=SurvivorEquipment.Family(entry.id)
             assert(seen[family]or family=='공용',case.hero..' cannot keep '..entry.id..' ('..family..')')
         end
@@ -1560,7 +1561,7 @@ SurvivorAugments.Apply('power',build,hero);SurvivorNativeLoadout.Init(hero,build
 local indicator=hero.inventory[1]
 assert(indicator and indicator.pawnable==false and indicator.charges==1)
 for _,id in ipairs(SurvivorConfig.startingTrinkets)do
-    local text=SurvivorAugments.OwnedTooltip(id,build)
+    local text=SurvivorAugmentsText.OwnedTooltip(id,build)
     assert(not text:find('자동 적용',1,true)and not text:find('레벨업 선택으로 강화',1,true))
 end
 for _,text in ipairs({'레벨업 장신구','버리기 불가','숫자는 강화 레벨','자동 적용','레벨업 선택으로 강화'})do
@@ -1792,8 +1793,8 @@ for i=1,400 do
 end
 assert(seen.putress and seen.shared,'Putress rolls both shared and Putress gear')
 for i=1,20 do
-    for _,id in ipairs(SurvivorEquipment.RollBossReward())do assert(SurvivorEquipment.Get(id).hero~='anya')end
-    for _,id in ipairs(SurvivorEquipment.RollRiskReward())do assert(SurvivorEquipment.Get(id).hero~='anya')end
+    for _,id in ipairs(SurvivorEquipmentRewards.RollBossReward())do assert(SurvivorEquipment.Get(id).hero~='anya')end
+    for _,id in ipairs(SurvivorEquipmentRewards.RollRiskReward())do assert(SurvivorEquipment.Get(id).hero~='anya')end
 end
 SurvivorEquipment.Cleanup()
 hero,build=NewGear('firebolt',6)
@@ -1894,7 +1895,7 @@ for _,definition in ipairs(definitions)do
         assert(math.abs(Value()-expected)<1e-8,'Two-piece bonus: '..definition.flag..'/'..weapon)
         assert(not build.stats.sets[definition.flag],'Two pieces do not enable the four-piece effect')
         assert(Other()==other,'Only the matching tag benefits')
-        local id=definition.code..'01';assert(SurvivorEquipment.Get(id).hero==nil and SurvivorEquipment.ForHero(id) and SurvivorEquipment.FitsBuild(id))
+        local id=definition.code..'01';assert(SurvivorEquipment.Get(id).hero==nil and SurvivorEquipmentRewards.ForHero(id) and SurvivorEquipmentRewards.FitsBuild(id))
         local _,summary=SurvivorEquipment.Summary(id)
         assert(summary:find(SurvivorAugments.AttackTag(definition.tag),1,true))
         for i=3,4 do hero.equipped[i]=CreateItem(definition.code..string.format('%02d',i),0,0)end
@@ -1902,8 +1903,8 @@ for _,definition in ipairs(definitions)do
         local stats,revision=build.stats,build.revision
         SurvivorEquipment.Reconcile();assert(build.stats==stats and build.revision==revision,'Reconciliation must not stack bonuses')
         hero.equipped[4]=nil;SurvivorEquipment.Reconcile();assert(not build.stats.sets[definition.flag])
-        for _,offer in ipairs(SurvivorEquipment.RollBossReward())do assert(SurvivorEquipment.ForHero(offer))end
-        assert(SurvivorEquipment.FitsBuild(SurvivorEquipment.RollRiskReward()[1]))
+        for _,offer in ipairs(SurvivorEquipmentRewards.RollBossReward())do assert(SurvivorEquipmentRewards.ForHero(offer))end
+        assert(SurvivorEquipmentRewards.FitsBuild(SurvivorEquipmentRewards.RollRiskReward()[1]))
         SurvivorEquipment.Cleanup()
     end
 end
@@ -1923,18 +1924,18 @@ suite('boss recommendations preserve rarity/random cards and prioritize useful m
 local hero,build=NewGear("firebolt",6)
 hero.equipped[1]=CreateItem("Hs04",0,0);SurvivorEquipment.Reconcile()
 local revision,stats,life=build.revision,build.stats,hero.life
-local offers=SurvivorEquipment.RollBossReward()
+local offers=SurvivorEquipmentRewards.RollBossReward()
 local first=SurvivorEquipment.Get(offers[1])
 assert(first.set=="ember" and first.id~="Hs04" and first.rarity=="rare","Complete the existing 1/2 set first")
 assert(#offers==3 and offers[1]~=offers[2] and offers[1]~=offers[3] and offers[2]~=offers[3])
 assert(build.revision==revision and build.stats==stats and hero.life==life,"Recommendation must be a pure preview")
 hero.bag[1]=CreateItem(first.id,0,0)
-offers=SurvivorEquipment.RollBossReward()
+offers=SurvivorEquipmentRewards.RollBossReward()
 assert(offers[1]~=first.id,"Prefer a useful missing piece over a copy already in the bag")
 for i=2,hero.capacity do hero.bag[i]=CreateItem("Hs15",0,0) end
 assert(SurvivorEquipment.ClaimReward(offers[1]))
 local pendingId=offers[1]
-offers=SurvivorEquipment.RollBossReward()
+offers=SurvivorEquipmentRewards.RollBossReward()
 assert(offers[1]~=pendingId,"Pending chosen rewards also count as owned")
 SurvivorEquipment.Cleanup()
 
@@ -1942,7 +1943,7 @@ SurvivorEquipment.Cleanup()
 hero,build=NewGear("firebolt",6)
 hero.equipped[1],hero.equipped[2]=CreateItem("Hs04",0,0),CreateItem("Hs03",0,0)
 SurvivorEquipment.Reconcile()
-offers=SurvivorEquipment.RollBossReward();first=SurvivorEquipment.Get(offers[1])
+offers=SurvivorEquipmentRewards.RollBossReward();first=SurvivorEquipment.Get(offers[1])
 assert(first.slot~="Head" and first.slot~="Chest","Do not recommend breaking the active two-piece set")
 SurvivorEquipment.Cleanup()
 
@@ -1953,9 +1954,9 @@ for _,weapon in ipairs({"firebolt","flamefield","chainlightning","orbitblade","m
     for _,stage in ipairs({1,3,5}) do
         SurvivorEquipment.SetStage(stage)
         for _,roll in ipairs({1,100}) do
-            rarityRoll=roll;offers=SurvivorEquipment.RollBossReward()
+            rarityRoll=roll;offers=SurvivorEquipmentRewards.RollBossReward()
             assert(#offers==3 and offers[1]~=offers[2] and offers[1]~=offers[3] and offers[2]~=offers[3])
-            assert(SurvivorEquipment.FitsBuild(offers[1]))
+            assert(SurvivorEquipmentRewards.FitsBuild(offers[1]))
             for _,id in ipairs(offers) do assert(SurvivorEquipment.Get(id).rarity==(roll==1 and "epic" or "rare")) end
         end
     end
@@ -1964,7 +1965,7 @@ end
 -- No useful/new candidates left: still provide three valid distinct choices.
 hero,build=NewGear("firebolt",100)
 for i,entry in ipairs(SurvivorEquipment.Catalog()) do hero.bag[i]=CreateItem(entry.id,0,0) end
-offers=SurvivorEquipment.RollBossReward();assert(#offers==3 and offers[1]~=offers[2] and offers[2]~=offers[3])
+offers=SurvivorEquipmentRewards.RollBossReward();assert(#offers==3 and offers[1]~=offers[2] and offers[2]~=offers[3])
 SurvivorEquipment.Cleanup()
 `);
 

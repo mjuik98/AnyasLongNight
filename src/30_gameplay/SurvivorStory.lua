@@ -8,21 +8,11 @@ SurvivorStory = {
     figureModel = [[Units\Forsaken\Hero_ForsakenGarek\Hero_ForsakenGarek.mdl]],
     -- User-provided built-in Forsaken model; resolved from the game's own assets.
     putressModel = [[Units\Forsaken\Hero_Putress\Hero_Putress.mdl]],
-    transportModel = [[Doodads\LordaeronSummer\Props\HayCart\HayCart.mdl]],
-    supplyModel = [[Objects\InventoryItems\PotionGreen\PotionGreen.mdl]],
+    transportModel = SurvivorStageData.models.transport,
+    supplyModel = SurvivorStageData.models.supply,
     -- Non-hero, non-commandable selection proxies; their native models own the portrait.
     portraitIds = {anya = FourCC("hsPA"), putress = FourCC("hsPP")},
-    stages = {
-        {clue = "스컬지 무리와 다른 방향으로 이어진 발자국.",
-            nextGoal = "불타는 스트라솔름 시가지로 이어지는 발자국을 따라간다."},
-        {clue = "불붙은 큰길을 피해 담장 가장자리로 돌아간 흔적.",
-            nextGoal = "발자국이 이어진 스트라솔름 납골당을 살핀다."},
-        {clue = "부서지지 않은 문과 안쪽에서 풀린 빗장. 발자국은 서쪽으로 향했다.",
-            nextGoal = "로데론 수도 성문을 넘어 흔적의 주인을 계속 추적한다."},
-        {clue = "같은 방향으로 이동한 스컬지 수색대의 흔적. 대상의 발자국은 배수로로 빠졌다.",
-            nextGoal = "로데론 수도 하수구의 사슬 관문을 넘어 대상을 찾고, 퓨트리스와 함께 옮길 준비를 한다."},
-        {clue = "하수구 봉쇄 너머에서 쓰러진 언데드를 발견했다. 지하 묘실로 옮겼지만, 이름은 아직 알지 못한다."},
-    },
+    -- Each stage's clue, next goal, interlude and arrival live in SurvivorStageData.stages[i].story.
 }
 do
     -- The run's story record (journal clues and transcript). Reset swaps in a fresh
@@ -169,13 +159,13 @@ do
         if #errors > 0 then error(table.concat(errors, "\n"), 0) end
     end
     function SurvivorStory.Record(index)
-        local entry = assert(SurvivorStory.stages[index], "Unknown story stage")
+        local entry = assert(SurvivorStageData.stages[index], "Unknown story stage").story
         run.clues[index] = {name = SurvivorStage.Get(index).name,
             text = entry.clue .. (entry.nextGoal and "\n다음 목표: " .. entry.nextGoal or "")}
     end
     function SurvivorStory.JournalChapters()
         local chapters = {}
-        for i = 1, #SurvivorStory.stages do
+        for i = 1, #SurvivorStageData.stages do
             local clue, extra, pages = run.clues[i], outside.Journal(i), {}
             if clue or extra ~= "" then
                 pages[#pages + 1] = (clue and clue.text or "주요 경로: 아직 확보하지 못함")
@@ -500,9 +490,9 @@ do
                 local putress = Actor(SurvivorStory.putressModel, x + 125, y + 165, 0.95, PortraitRed())
                 Yaw(anya, Atan2(70, 285)); Yaw(putress, Atan2(100, 190))
                 Animation(anya, ANIM_TYPE_STAND); Animation(putress, ANIM_TYPE_STAND)
-                Scenery("briefing-grave", [[Doodads\Cityscape\Props\CityGrave\CityGrave0.mdl]], x - 285, y + 315, 0.6)
+                Scenery("briefing-grave", SurvivorStageData.models.grave, x - 285, y + 315, 0.6)
                 for i = 1, 3 do
-                    Scenery("briefing-footprint-" .. i, [[Objects\Spawnmodels\Other\IllidanFootprint\IllidanSpawnFootPrint0.mdl]],
+                    Scenery("briefing-footprint-" .. i, SurvivorStageData.models.footprint,
                         x + 245 + i * 55, y + 270 + i * 24, 0.4, nil, {90, 95, 85})
                 end
                 render = function(page, concise)
@@ -528,51 +518,53 @@ do
                 onComplete, render, hero, "수색 준비")
         end)
     end
-    local scenes = {
-        {
-            Page("퓨트리스", "여기서 무리와 갈라졌군. 다른 놈들은 폐허를 맴도는데, 혼자 묘지를 빠져나갔어."),
-            Page("안야", "우리가 찾는 건 혼자 걸어간 쪽이겠네."),
-            Page("퓨트리스", "그렇겠지. 정신까지 온전할지는 두고 봐야겠지만."),
-            Page("안야", "일단 따라가 보자. 불타는 스트라솔름 시가지로 이어져."),
-        },
-        {
-            Page("퓨트리스", "불붙은 큰길을 두고 담장 가장자리로 꺾였군. 불길을 피해 갔어."),
-            Page("안야", "돌아가면 한참 멀 텐데. 급하게 도망친 건 아닌가 봐."),
-            Page("퓨트리스", "불이 두려운 걸지도 모르지. 이 도시가 불타던 날을 기억한다면 말이야."),
-            Page("안야", "발자국은 저 앞 스트라솔름 납골당으로 들어갔어."),
-        },
-        {
-            Page("퓨트리스", "문은 부수지 않았네. 안쪽에서 빗장을 풀고 나갔어."),
-            Page("안야", "문을 여는 법은 기억한 걸까?"),
-            Page("퓨트리스", "머리보다 손이 먼저 움직인 걸지도 모르지. 문단속이 몸에 밴 자였나 보군."),
-            Page("안야", "발자국은 서쪽, 로데론 수도로 가. 어디로 가는지 아는 거야."),
-        },
-        {
-            Page("퓨트리스", "밤새 서쪽으로 걸어 여기까지 왔군. 검문소까지 세운 걸 보면, 스컬지 수색대도 같은 자를 쫓고 있어."),
-            Page("안야", "서둘러야겠어. 저놈들이 먼저 찾게 둘 순 없어."),
-            Page("퓨트리스", "발자국은 성문이 아니라 배수로로 빠졌네. 성 안 길을 아는 자야. 제 발로 따라오지 않을 수도 있으니, 수레는 내가 마련하지."),
-            Page("안야", "좋아. 로데론 수도 하수구의 사슬 관문에서 만나. 내가 먼저 가 볼게."),
-        },
-    }
-    local optionalObservations = {
-        "자네가 본 발자국 말이야. 쓰러진 묘비를 돌아갔군. 다른 놈들은 그 위를 그냥 밟고 갔고.",
-        "자네가 찾아낸 길로 계속 갔군. 재가 식은 담장 밑만 밟고 지나갔어.",
-        "빗장에 손가락 자국이 남았군. 자네가 찾은 흔적이 이거였나.",
-        "명령서엔 ‘이탈자 회수’라… 이름은 한 줄도 없군.",
-    }
-    -- Replaces a default reply only where it would no longer answer the changed second line.
-    local optionalFollowUps = {[1] = "피할 줄 안다고 정신까지 온전하다는 뜻은 아니지만."}
-    function SurvivorStory.ShowInterlude(index, hero, onComplete)
-        run.currentStage = index
-        local source = assert(scenes[index], "Unknown interlude")
+    -- A stage scene's props (SurvivorStageData): scenery belongs to the stage, actors to the
+    -- scene. Props that depend on the page (picked up, inspected) are returned for PageProps.
+    local function PlaceProps(props, x, y, finding)
+        local placed = {}
+        for _, prop in ipairs(props or {}) do
+            if finding or not prop.needsFinding then
+                local effect
+                if prop.kind == "scenery" then
+                    effect = Scenery(prop.key, prop.model, x + prop.x, y + prop.y, prop.scale, prop.angle, prop.tint)
+                else
+                    effect = Actor(prop.model, x + prop.x, y + prop.y, prop.scale)
+                    if prop.tint then BlzSetSpecialEffectColor(effect, prop.tint[1], prop.tint[2], prop.tint[3]) end
+                    if prop.yaw then Yaw(effect, prop.yaw) end
+                end
+                if effect and (prop.hideFrom or prop.recolor) then placed[#placed + 1] = {prop = prop, effect = effect} end
+            end
+        end
+        return placed
+    end
+    local function PageProps(placed, page)
+        for _, entry in ipairs(placed) do
+            local prop, effect = entry.prop, entry.effect
+            if prop.hideFrom then BlzSetSpecialEffectAlpha(effect, page >= prop.hideFrom and 0 or 255) end
+            if prop.recolor then
+                local color = page >= prop.recolor.from and prop.recolor.after or prop.recolor.before
+                BlzSetSpecialEffectColor(effect, color[1], color[2], color[3])
+            end
+        end
+    end
+    local function CopyPages(source)
         local pages = {}
         for i, page in ipairs(source) do pages[i] = Page(page.speaker, page.text) end
+        return pages
+    end
+    function SurvivorStory.ShowInterlude(index, hero, onComplete)
+        run.currentStage = index
+        local story = SurvivorStageData.stages[index].story
+        local content = assert(story.interlude, "Unknown interlude")
+        local pages = CopyPages(content.pages)
         -- Optional discoveries change what Anya knows, never invent a completed search.
+        -- A finding replaces the first line, its reply the second, and a follow-up the third
+        -- where the default line would no longer answer the changed reply.
         local finding = outside.Finding(index)
         local reply = finding and outside.Reply(index)
-        if finding then pages[1] = Page("퓨트리스", optionalObservations[index]) end
+        if finding then pages[1] = Page("퓨트리스", content.observation) end
         if reply then pages[2] = Page("안야", reply) end
-        if finding and optionalFollowUps[index] then pages[3] = Page("퓨트리스", optionalFollowUps[index]) end
+        if finding and content.followUp then pages[3] = Page("퓨트리스", content.followUp) end
         -- Every discovery branch closes on the same concrete route and shared task.
         CreateScene(function()
             local x, y = BeginScene(hero)
@@ -580,57 +572,21 @@ do
             local putress = Actor(SurvivorStory.putressModel, x + 150, y + 130, 0.95, PortraitRed())
             Yaw(anya, 0); Yaw(putress, math.pi)
             Animation(anya, ANIM_TYPE_STAND); Animation(putress, ANIM_TYPE_STAND)
-            local gate, evidence, sample
-            if index == 1 then
-                for i = 1, 5 do
-                    Scenery("interlude1-footprint-" .. i, [[Objects\Spawnmodels\Other\IllidanFootprint\IllidanSpawnFootPrint0.mdl]],
-                        x + i * 55, y + 250 + i * 22, 0.4, nil, {90, 95, 85})
-                end
-                Scenery("interlude1-grave", [[Doodads\Cityscape\Props\CityGrave\CityGrave0.mdl]], x - 300, y + 280, 0.65)
-            elseif index == 2 then
-                Scenery("interlude2-rubble", [[Doodads\Ruins\Rocks\CliffRubble_Single\CliffRubble_Single0.mdl]], x + 350, y + 280, 0.65)
-                Scenery("interlude2-crater", [[Doodads\Dungeon\Rocks\Cave_FieryCrator\Cave_FieryCrator.mdl]], x + 370, y + 330, 0.35)
-                Scenery("interlude2-cart", SurvivorStory.transportModel, x + 380, y + 350, 0.55, nil, {95, 85, 75})
-                sample = Actor(SurvivorStory.supplyModel, x + 260, y + 265, 0.45)
-            elseif index == 3 then
-                gate = Scenery("interlude3-gate", [[Doodads\LordaeronSummer\Terrain\Gate\Gate.mdl]],
-                    x + 340, y + 300, 0.65, nil, {160, 190, 210})
-            else
-                for i = 1, 3 do
-                    local patrol = Actor([[Units\Undead\Skeleton\Skeleton.mdl]], x + 350 + i * 75, y + 430, 0.8)
-                    BlzSetSpecialEffectYaw(patrol, 0)
-                end
-                -- A recovered order is never shown when the courier search was not completed.
-                if finding then
-                    evidence = Actor([[Objects\InventoryItems\tomeBrown\tomeBrown.mdl]], x + 210, y + 230, 0.45)
-                end
-            end
-            local summaries = {
-                "스트라솔름 폐허에서 무리와 갈라진 발자국을 확인했다. 그가 왜 혼자 묘지를 빠져나갔는지는 아직 알 수 없다.",
-                "불타는 시가지의 큰길 대신 담장 가장자리로 발자국이 이어졌다. 발자국은 스트라솔름 납골당으로 들어갔다.",
-                "납골당의 문은 부서지지 않았고, 빗장은 안쪽에서 풀려 있었다. 발자국은 서쪽으로, 로데론 수도를 향해 이어졌다.",
-                "스컬지 수색대도 같은 방향으로 그를 쫓고 있었다. 발자국은 배수로로 빠졌고, 퓨트리스는 수레를, 안야는 하수구의 마지막 봉쇄를 넘을 길을 맡기로 했다.",
-            }
-            local summary = (finding or summaries[index]) .. (reply and "\n안야: " .. reply or "")
-                .. "\n다음 목표: " .. SurvivorStory.stages[index].nextGoal
+            local placed = PlaceProps(content.props, x, y, finding)
+            local summary = (finding or content.summary) .. (reply and "\n안야: " .. reply or "")
+                .. "\n다음 목표: " .. story.nextGoal
             Conversation("interlude" .. index, SurvivorStage.Get(index).name, pages, summary, function()
                 SurvivorStory.Record(index)
                 onComplete()
             end, function(page, concise)
-                local function Props()
-                    if sample then BlzSetSpecialEffectAlpha(sample, page == 4 and 0 or 255) end
-                    if evidence then BlzSetSpecialEffectAlpha(evidence, page >= 3 and 0 or 255) end
-                    -- Inspection leaves the unlocked doorway intact.
-                    if gate then BlzSetSpecialEffectColor(gate, page >= 2 and 185 or 160, 200, 220) end
-                end
+                local function Props() PageProps(placed, page) end
                 if page == 1 then
                     Choreograph({Pose(putress, x + 235, y + 170, x + 320, y + 295)}, 0.54, concise, "steps", Props)
                 elseif page == 2 then
                     Choreograph({Pose(anya, x - 70, y + 145, x + 320, y + 295)}, 0.54, concise, "steps", Props)
                 elseif page == 3 then
-                    local detailX, detailY = index == 2 and x + 260 or index == 4 and x + 210 or x + 340,
-                        index == 2 and y + 265 or index == 4 and y + 230 or y + 300
-                    Choreograph({Pose(putress, x + 235, y + 170, detailX, detailY,
+                    -- Putress inspects the stage's own detail (a sample, the order, the gate).
+                    Choreograph({Pose(putress, x + 235, y + 170, x + content.detail.x, y + content.detail.y,
                         {gesture = ANIM_TYPE_SPELL})}, 0.48, concise, "inspect", Props)
                 else
                     Choreograph({Pose(anya, x + 10, y + 220, x + 520, y + 360),
@@ -646,66 +602,24 @@ do
     end
     -- Arrival scenes open stages 2-5 in the new place. They never repeat the previous
     -- scene's destination line; they set the mood and hint at the stage boss.
-    local arrivals = {
-        [2] = {
-            Page("퓨트리스", "몇 해가 지났는데도 아직 타고 있군. 이 도시는 꺼질 줄을 몰라."),
-            Page("안야", "열기 때문에 발자국이 금방 흐려지겠어. 서두르자."),
-            Page("퓨트리스", "큰길은 피하게. 저 불길 속에서 뭔가 큰 게 움직이고 있어."),
-        },
-        [3] = {
-            Page("안야", "방금까지 불바다였는데, 여긴 서리가 꼈어."),
-            Page("퓨트리스", "냉기가 안쪽에서 새어 나오는군. 누군가 이 무덤에 파수꾼을 남겨 뒀어."),
-            Page("안야", "발자국은 저 문까지 이어져. 막으면 치우고 가자."),
-        },
-        [4] = {
-            Page("안야", "성문 앞에 검문소라니. 우리 집 앞마당인데."),
-            Page("퓨트리스", "대담한 놈들이군. 저 깃발 아래 지휘하는 자가 있을 걸세."),
-            Page("안야", "수색대보다 먼저야. 길은 내가 뚫을게."),
-        },
-        [5] = {
-            Page("안야", "물소리뿐이야. 발자국은 저 사슬 너머로 이어져."),
-            Page("퓨트리스", "늦진 않았군. 수레는 입구에 두고 왔네. 저 사슬엔 지켜보는 눈이 붙어 있어."),
-            Page("안야", "그럼 그 눈부터 감겨 줘야겠네."),
-        },
-    }
-    local arrivalSummaries = {
-        [2] = "불타는 스트라솔름 시가지에 들어섰다. 큰길 쪽 불길 속에서 커다란 무언가가 움직이고 있었다.",
-        [3] = "스트라솔름 납골당에는 서리가 끼어 있었다. 발자국이 이어진 문 앞을 파수꾼이 지키고 있었다.",
-        [4] = "로데론 수도 성문 앞에 스컬지 수색대의 검문소가 서 있었다. 수색대를 지휘하는 자가 있었다.",
-        [5] = "하수구에서 퓨트리스와 다시 만났다. 수레는 입구에 두었고, 발자국은 감시받는 사슬 너머로 이어졌다.",
-    }
     function SurvivorStory.ShowArrival(index, hero, onComplete)
-        local source = assert(arrivals[index], "Unknown arrival scene")
+        local content = assert(SurvivorStageData.stages[index].story.arrival, "Unknown arrival scene")
         run.currentStage = index
         SurvivorStory.Cleanup()
-        local pages = {}
-        for i, page in ipairs(source) do pages[i] = Page(page.speaker, page.text) end
+        local pages = CopyPages(content.pages)
         CreateScene(function()
             local render
             if hero then
                 local x, y = BeginScene(hero)
-                -- Both arrive together, except in the sewer where Putress already waits with the cart.
-                local waiting = index == 5
+                -- Both arrive together, unless Putress already waits on the spot (the sewer cart).
+                local waiting = content.putressWaits == true
                 local anya = Actor(SurvivorStory.heroModel, x - 430, y - 60, 1, PortraitRed())
                 local putress = Actor(SurvivorStory.putressModel, waiting and x + 150 or x - 330,
                     waiting and y + 175 or y - 120, 0.95, PortraitRed())
                 Yaw(anya, Atan2(300, 520)); Yaw(putress, waiting and Atan2(-235, -580) or Atan2(380, 520))
                 Animation(anya, ANIM_TYPE_STAND); Animation(putress, ANIM_TYPE_STAND)
                 -- Scene-only props: the stage keeps its own landmarks once combat begins.
-                if index == 2 then
-                    Actor([[Doodads\Dungeon\Rocks\Cave_FieryCrator\Cave_FieryCrator.mdl]], x + 360, y + 330, 0.4)
-                    Actor([[Doodads\Ruins\Rocks\CliffRubble_Single\CliffRubble_Single0.mdl]], x - 260, y + 300, 0.6)
-                elseif index == 3 then
-                    local frost = Actor([[Doodads\Cityscape\Props\CityGrave\CityGrave0.mdl]], x + 320, y + 320, 0.6)
-                    BlzSetSpecialEffectColor(frost, 170, 200, 230)
-                elseif index == 4 then
-                    for i = 1, 3 do
-                        local patrol = Actor([[Units\Undead\Skeleton\Skeleton.mdl]], x + 300 + i * 70, y + 420, 0.8)
-                        Yaw(patrol, -math.pi / 2)
-                    end
-                else
-                    Actor(SurvivorStory.transportModel, x + 300, y + 120, 0.6)
-                end
+                PlaceProps(content.props, x, y, true)
                 -- Page-one end marks; page two reads these instead of a possibly mid-walk position.
                 local marks = {[anya] = {x = x - 150, y = y + 90},
                     [putress] = waiting and {x = x + 150, y = y + 175} or {x = x + 110, y = y + 150}}
@@ -717,7 +631,7 @@ do
                         end
                         Choreograph(targets, 0.66, concise, "steps")
                     elseif page == 2 then
-                        local speaker = source[2].speaker == "안야" and anya or putress
+                        local speaker = content.pages[2].speaker == "안야" and anya or putress
                         local from, to = marks[speaker], marks[speaker == anya and putress or anya]
                         Choreograph({Pose(speaker, from.x, from.y, to.x, to.y,
                             {gesture = speaker == putress and ANIM_TYPE_SPELL or nil})}, 0.48, concise,
@@ -733,7 +647,7 @@ do
                 end
             end
             Conversation("arrival" .. index, SurvivorStage.Get(index).name, pages,
-                arrivalSummaries[index] .. "\n이번 목표: " .. SurvivorStage.Get(index).mission,
+                content.summary .. "\n이번 목표: " .. SurvivorStage.Get(index).mission,
                 onComplete, render, hero, "수색 준비")
         end)
     end
@@ -746,7 +660,7 @@ do
             local figure = Actor(SurvivorStory.figureModel, x + 40, y + 280)
             local cart = Actor(SurvivorStory.transportModel, x - 230, y + 350, 0.75)
             BlzSetSpecialEffectAlpha(cart, 0)
-            Scenery("ending-gate", [[Doodads\LordaeronSummer\Terrain\Gate\Gate.mdl]],
+            Scenery("ending-gate", SurvivorStageData.models.gate,
                 x + 660, y + 670, 0.75, math.pi / 2, {125, 135, 150})
             -- Pale but recognizable; he must already lie still when the scene fades in.
             BlzSetSpecialEffectColor(figure, 150, 155, 150)

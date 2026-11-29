@@ -4,29 +4,28 @@
 -- run's record table and derived stats.
 SurvivorCombatStatus = {}
 do
-    local units, stats, damageTotals = {}, nil, {}
-    -- Units whose status needs a tick update; poisoned units; set-frost stack holders.
-    local statusUnits, frostStackUnits, poisonUnits = {}, {}, {}
+    local run = nil
     local Enemy, Hit, ImpactPoint, ProcVisual, Residue, UnitTimeStopped, SetUnitPause
     function SurvivorCombatStatus.Bind(combat)
         Enemy, Hit, ImpactPoint = combat.Enemy, combat.Hit, combat.ImpactPoint
         ProcVisual, Residue, UnitTimeStopped = combat.ProcVisual, combat.Residue, combat.UnitTimeStopped
         SetUnitPause = combat.SetUnitPause
     end
-    -- A run's unit records, derived stats and damage ledger; status bookkeeping restarts.
-    function SurvivorCombatStatus.Attach(run)
-        units, stats, damageTotals = run.units, run.stats, run.damageTotals
-        statusUnits, frostStackUnits, poisonUnits = {}, {}, {}
-    end
+    -- run.status, created by SurvivorCombat's NewRun: units whose status needs a tick update,
+    -- set-frost stack holders and poisoned units.
+    function SurvivorCombatStatus.NewState() return {units = {}, frost = {}, poison = {}} end
+    -- The current run table (SurvivorCombat's NewRun): unit records, derived stats, the damage
+    -- ledger and run.status.
+    function SurvivorCombatStatus.Attach(state) run = state end
     -- A removed or dead unit leaves every status list.
     function SurvivorCombatStatus.Forget(u)
-        statusUnits[u] = nil
-        frostStackUnits[u] = nil
-        poisonUnits[u] = nil
+        run.status.units[u] = nil
+        run.status.frost[u] = nil
+        run.status.poison[u] = nil
     end
     -- The frost set's four-hit counter on a slowed enemy.
     function SurvivorCombatStatus.TrackFrostStacks(u, tracked)
-        frostStackUnits[u] = tracked or nil
+        run.status.frost[u] = tracked or nil
     end
     local function EnemyColor(u, record, stopped, restore)
         local color = record.baseColor or {255, 255, 255, 255}
@@ -63,10 +62,10 @@ do
     SurvivorCombatStatus.CurseStacks = CurseStacks
     function SurvivorCombatStatus.Slow(target, amount, duration, weapon)
         if not Enemy(target) then return end
-        local record, now = units[target], RunSession.GetElapsed()
+        local record, now = run.units[target], RunSession.GetElapsed()
         if record.boss then amount = math.min(0.20, amount) end
         record.slows = record.slows or {}
-        statusUnits[target] = true
+        run.status.units[target] = true
         record.slows[weapon] = {amount = amount, expires = now + duration}
         local strongest = 0
         for _, slow in pairs(record.slows) do if slow.expires > now then strongest = math.max(strongest, slow.amount) end end
@@ -76,12 +75,12 @@ do
     end
     function SurvivorCombatStatus.Freeze(target, duration)
         if not Enemy(target) then return false end
-        local record, now = units[target], RunSession.GetElapsed()
+        local record, now = run.units[target], RunSession.GetElapsed()
         if now < (record.freezeImmuneUntil or 0) then return false end
         duration = record.boss and math.min(0.35, duration) or math.min(1, duration)
         record.freezeImmuneUntil = now + (record.boss and 8 or 5)
         record.freezeUntil = now + duration
-        statusUnits[target] = true
+        run.status.units[target] = true
         SetUnitPause(target, record, "freeze", true)
         EnemyColor(target, record)
         return true
@@ -119,8 +118,8 @@ do
     -- scale < 1 (multicast) applies a reduced, never zero, number of stacks.
     function SurvivorCombatStatus.Apply(target, weapon, status, scale)
         if not Enemy(target) then return end
-        local config, record, now = SurvivorConfig.status, units[target], RunSession.GetElapsed()
-        local life = 1 + (stats.commonDurationBonus or 0)
+        local config, record, now = SurvivorConfig.status, run.units[target], RunSession.GetElapsed()
+        local life = 1 + (run.stats.commonDurationBonus or 0)
         local function Stacks(value)
             value = value or 0
             if value <= 0 or scale >= 1 then return value end
@@ -133,11 +132,11 @@ do
             record.reactionReady = now + config.reactionCooldown
             local x, y, z = ImpactPoint(target)
             ProcVisual(x, y, z, SurvivorConfig.reactionModel, SurvivorConfig.reactionScale, weapon)
-            Hit(target, consumed * config.reactionDamage * status.reaction * stats.poisonDamage / config.poisonDamage
-                * (stats.sets.apprentice and SurvivorConfig.setEffects.apprentice.reaction or 1), weapon, "secondary")
+            Hit(target, consumed * config.reactionDamage * status.reaction * run.stats.poisonDamage / config.poisonDamage
+                * (run.stats.sets.apprentice and SurvivorConfig.setEffects.apprentice.reaction or 1), weapon, "secondary")
             if not Enemy(target) then
                 -- Apprentice set: a reaction kill leaves a short poison residue.
-                if stats.sets.apprentice and RunSession.IsRunning() then Residue(weapon, x, y) end
+                if run.stats.sets.apprentice and RunSession.IsRunning() then Residue(weapon, x, y) end
                 return
             end
         end
@@ -145,20 +144,20 @@ do
         if poison > 0 then
             if now >= (record.poisonUntil or 0) then record.poison, record.poisonNext, record.poisonBy = 0, now + config.poisonTick, nil end
             PoisonShares(record)
-            local total = math.min(config.poisonMax + (stats.sets.apothecary and SurvivorConfig.setEffects.apothecary.poisonMax or 0), record.poison + poison)
+            local total = math.min(config.poisonMax + (run.stats.sets.apothecary and SurvivorConfig.setEffects.apothecary.poisonMax or 0), record.poison + poison)
             -- Stacks above the cap are dropped; existing stacks keep their weapon.
             record.poisonBy[weapon] = (record.poisonBy[weapon] or 0) + total - record.poison
             -- poisonWeapon names only the last applier (the apothecary spread's credit).
             record.poison, record.poisonUntil, record.poisonWeapon = total, now + config.poisonDuration * life, weapon
-            poisonUnits[target] = true
+            run.status.poison[target] = true
         end
         local curse = Stacks(status.curse)
         if curse > 0 then
             record.curse = math.min(config.curseMax, CurseStacks(record) + curse)
             record.curseUntil = now + config.curseDuration * life
         end
-        if poison > 0 or curse > 0 or statusUnits[target] then
-            statusUnits[target] = true
+        if poison > 0 or curse > 0 or run.status.units[target] then
+            run.status.units[target] = true
             EnemyColor(target, record)
         end
     end
@@ -167,24 +166,24 @@ do
     function SurvivorCombatStatus.Update(now, dt)
         local checked = 0
         -- Poison ticks: snapshot due units first, because a tick may kill and clean records.
-        if next(poisonUnits) then
+        if next(run.status.poison) then
             local config, due = SurvivorConfig.status, {}
-            for u in pairs(poisonUnits) do
-                local record = units[u]
+            for u in pairs(run.status.poison) do
+                local record = run.units[u]
                 if not record or not record.alive or not Enemy(u) or now >= (record.poisonUntil or 0) or record.poison <= 0 then
-                    poisonUnits[u] = nil
+                    run.status.poison[u] = nil
                     if record then record.poison, record.poisonBy = 0, nil end
                 elseif now >= record.poisonNext then due[#due + 1] = u end
             end
             for _, u in ipairs(due) do
-                local record = units[u]
+                local record = run.units[u]
                 if Enemy(u) and RunSession.IsRunning() then
                     record.poisonNext = record.poisonNext + config.poisonTick
                     -- Each weapon's stacks tick with that weapon's power and credit.
                     for _, weapon in ipairs(PoisonShares(record)) do
                         if not Enemy(u) or not RunSession.IsRunning() then break end
-                        local status = stats.status and stats.status[weapon]
-                        local power = status and status.tickPower or stats.poisonDamage / config.poisonDamage
+                        local status = run.stats.status and run.stats.status[weapon]
+                        local power = status and status.tickPower or run.stats.poisonDamage / config.poisonDamage
                         Hit(u, record.poisonBy[weapon] * config.poisonDamage * power * config.poisonTick, weapon, "secondary")
                     end
                 end
@@ -192,18 +191,18 @@ do
         end
         -- Passive frost stacks need no per-tick update after their slow expires.
         -- Keep the stacks, and reset all of them when the set is unequipped.
-        if not stats.sets.frost then
-            for u in pairs(frostStackUnits) do
-                if units[u] then units[u].frostHits = 0 end
-                frostStackUnits[u] = nil
+        if not run.stats.sets.frost then
+            for u in pairs(run.status.frost) do
+                if run.units[u] then run.units[u].frostHits = 0 end
+                run.status.frost[u] = nil
             end
         end
-        for u in pairs(statusUnits) do
+        for u in pairs(run.status.units) do
             checked = checked + 1
-            local record = units[u]
+            local record = run.units[u]
             if not record or not record.alive then
-                statusUnits[u] = nil
-                frostStackUnits[u] = nil
+                run.status.units[u] = nil
+                run.status.frost[u] = nil
             else
                 if record.freezeUntil and record.freezeUntil <= now then
                     record.freezeUntil = nil
@@ -222,14 +221,14 @@ do
                         SetUnitMoveSpeed(u, record.baseSpeed * (1 - strongest))
                     end
                     -- Count only the strongest source, with the original lexical tie break.
-                    if source and damageTotals[source] then damageTotals[source].slowSeconds = damageTotals[source].slowSeconds + dt end
+                    if source and run.damageTotals[source] then run.damageTotals[source].slowSeconds = run.damageTotals[source].slowSeconds + dt end
                     if next(record.slows) == nil then record.slows = nil end
                 end
                 EnemyColor(u, record)
                 local poisoned = (record.poison or 0) > 0 and now < (record.poisonUntil or 0)
                 local cursed = (record.curse or 0) > 0 and now < (record.curseUntil or 0)
                 if not record.freezeUntil and not record.slows and not poisoned and not cursed then
-                    statusUnits[u] = nil
+                    run.status.units[u] = nil
                 end
             end
         end

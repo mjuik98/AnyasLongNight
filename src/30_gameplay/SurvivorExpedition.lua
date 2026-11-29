@@ -1,62 +1,11 @@
 -- Optional discoveries share the run clock. They never gate the main story.
 SurvivorExpedition = {}
 do
-    local chapters = {
-        {name = "묘비 뒤의 발자국", action = "발자국 세 곳을 차례로 통과", mode = "trail", count = 3,
-            beats = {"여기선 걸음이 느려졌어.", "이쪽이네. 여기서 무리와 떨어졌어.", "묘비를 돌아갔네. 다른 놈들은 그냥 밟고 지나갔는데."},
-            advantage = "시체 수집자의 첫 폭발 예고 +1초", insight = "터지겠어. 뒤로 빠져!",
-            finding = "발자국은 쓰러진 묘비를 돌아갔지만, 무리는 그 위를 밟고 지나갔다.",
-            reply = "피해 갈 줄은 알았네. 아무렇게나 걷는 건 아니야.",
-            sceneReply = "그럼 피할 줄은 안다는 거네.",
-            relic = "이름 없는 묘의 봉인", riskLine = "묘지가 깨어난다. 챙기고 버티자.", temptation = "묘비 아래에서 쇠붙이가 울린다. 봉인을 건드리면 묘지가 깨어날 것이다.",
-            putress = {beats = {"보폭이 줄었군. 여기서 망설였어.", "여기서 무리와 갈라졌어. 리치왕의 부름을 뿌리친 건가.", "묘비를 피해 돌아갔군. 다른 시체들은 그냥 짓밟았는데."},
-                insight = "부패 가스가 찼군. 터지기 전에 물러나!", reply = "장애물을 보고 피했어. 판단력이 남아 있다는 뜻이지.",
-                riskLine = "봉인이 풀렸군. 시체들이 몰려오기 전에 챙겨 두지."}},
-        {name = "재 속의 우회로", action = "불길 바깥의 표식 네 곳을 통과", mode = "route", count = 4,
-            beats = {"이쪽은 식었어.", "가까운 길엔 아직 불이 남았네.", "좀 돌아가도 발자국은 이어져.", "불길 없는 길은 여기뿐이네."},
-            advantage = "도살자의 첫 돌진 잔불 제거", insight = "불길 밖으로! 아까 본 길로 빠지자.",
-            finding = "재가 얇게 쌓인 담장 가장자리로 발자국이 이어졌다. 불길 쪽으로 되돌아간 흔적은 없었다.",
-            reply = "무작정 헤맨 것 같진 않아. 계속 한쪽으로 가고 있어.",
-            sceneReply = "불길을 피해 돌아가면서도 방향은 잃지 않았어.",
-            relic = "잿불 속의 봉인함", riskLine = "열기가 번진다. 빨리 챙기고 빠지자.", temptation = "불길 속에 남은 봉인함이 열기를 뿜는다. 여는 동안 추격자들이 냄새를 맡을 것이다.",
-            putress = {beats = {"재가 식었군. 이쪽은 지나갈 만해.", "지름길은 아직 타고 있어. 저긴 피했겠지.", "멀리 돌았지만 발자국은 끊기지 않았군.", "불길 없는 길은 이것 하나. 우연은 아니야."},
-                insight = "불길 밖으로! 아까 확인한 길로 빠지지.", reply = "헤맨 게 아니야. 줄곧 한 방향을 고집하고 있어.",
-                riskLine = "열기가 번지는군. 시료가 타기 전에 챙기지."}},
-        {name = "얼어붙은 빗장", action = "주변에서 누적 8초 조사 · 근처 적 처치 시 가속", mode = "study", count = 1, seconds = 8,
-            beats = {"문 안쪽으로 피할 수 있겠어. 기억해 둬야겠네."},
-            advantage = "파수꾼의 첫 냉기 파동 안전 각도 2배", insight = "냉기가 온다. 아까 그 문 쪽으로!",
-            finding = "빗장을 덮은 서리에 손가락 자국이 남아 있었다. 문을 부순 흔적은 없었다.",
-            reply = "빗장을 잡을 줄은 알았네. 어디로 나가는지도 알았을까?",
-            sceneReply = "빗장을 직접 풀었네. 나갈 곳이 정해져 있었던 걸까?",
-            relic = "서리에 잠긴 성물", riskLine = "얼음이 깨졌어. 몰려오기 전에 버텨야 해.", temptation = "얼음 아래 성물이 희미하게 떨린다. 얼음을 깨면 납골당의 망령들이 몰려올 것이다.",
-            putress = {beats = {"문 안쪽은 냉기가 덜 닿겠군. 기억해 두지."},
-                insight = "냉기 파동이다. 아까 그 문 안쪽으로!", reply = "손으로 빗장을 풀었군. 행선지까지 기억하고 있었을까.",
-                riskLine = "얼음이 깨졌군. 망령들이 몰려온다. 버텨."}},
-        {name = "수색대의 전령", action = "이동하는 전령을 추격해 처치", mode = "courier", count = 3,
-            beats = {"지원 요청이었네. 이젠 전해질 일 없겠어."},
-            advantage = "추적대장의 첫 지원병 호출 차단", insight = "헛수고야. 그 전령은 돌아오지 않아.",
-            finding = "전령의 명령서에 ‘이탈자’와 ‘회수’라는 말이 남아 있었다. 이름은 없었다. 지원 요청은 전달되지 않았다.",
-            reply = "저놈들 손에 넘어가게 둘 순 없지. 서둘러야겠어.",
-            sceneReply = "이름도 모르면서 쫓는 거네. 저놈들보다 먼저 찾아야 해.",
-            relic = "수색대의 압수품", riskLine = "경보가 울렸어. 챙기고 바로 빠지자.", temptation = "봉인된 압수품에 감시의 마력이 남아 있다. 손을 대면 경보가 울릴 것이다.",
-            putress = {beats = {"지원 요청서군. 이제 받아 볼 자는 없겠지."},
-                insight = "헛수고다. 네 전령은 벌써 썩어 가고 있어.", reply = "스컬지에게 넘겨줄 순 없지. 그자는 여왕님께 데려간다.",
-                riskLine = "경보 마법이군. 챙기고 바로 빠지지."}},
-        {name = "끊어진 사슬", action = "봉인 세 곳에서 각각 누적 2초 해제", mode = "seals", count = 3, seconds = 2,
-            beats = {"하나 풀렸어. 아직 사슬이 팽팽하네.", "이것도 같은 사슬이네.", "가운데가 느슨해졌어. 저쪽으로 빠질 수 있겠네."},
-            advantage = "감시자의 첫 사슬 봉쇄에서 중앙 줄 제거", insight = "가운데로! 풀어 둔 사슬 쪽이야.",
-            finding = "풀린 사슬의 끝이 하수구 바닥에 놓여 있었다. 그 너머 물길을 따라 한 사람의 발자국만 이어졌다.",
-            reply = "이쪽이야. 이제 얼마 안 남았어.",
-            relic = "감시자의 예비 봉인", riskLine = "감시자들이 눈치챘어. 조금만 버티자.", temptation = "마지막 봉인이 길목을 감시한다. 부수면 힘을 얻겠지만, 감시자들을 자극할 것이다.",
-            putress = {beats = {"하나 풀었군. 사슬은 아직 팽팽해.", "같은 주문으로 묶인 사슬이야.", "가운데가 느슨해졌어. 저리로 빠져나갈 수 있겠군."},
-                insight = "가운데로! 풀어 둔 사슬 쪽이다.", reply = "발자국이 하나뿐이군. 거의 다 따라잡았어.",
-                riskLine = "감시자들이 눈치챘군. 조금만 버티면 돼."}},
-    }
-    -- The route layout lives in encounters[].search; each chapter's text and mode must match it.
-    for index, chapter in ipairs(chapters) do
-        local search = assert(SurvivorConfig.encounters[index].search, "Missing search layout for chapter " .. index)
-        assert(search.count == chapter.count and (search.landmark == true) == (chapter.mode == "study"),
-            "Chapter " .. index .. " disagrees with its search layout")
+    -- Each stage's chapter texts live in SurvivorStageData; its rules (point count, mode and
+    -- hold seconds) in SurvivorConfig.encounters[stage].search.
+    local chapters, searches = {}, {}
+    for index, stage in ipairs(SurvivorStageData.stages) do
+        chapters[index], searches[index] = stage.expedition, SurvivorConfig.encounters[index].search
     end
     -- Risk challenge text, e.g. "적 피해 +25% · 출현량 +35%" (SurvivorConfig.riskChallenge).
     local function RiskPenalty(separator)
@@ -191,9 +140,8 @@ do
         assert(type(combatPort) == "table", "Expedition needs the combat port")
         run.hero, run.stage, run.started, run.rewardCallback, run.combat = unit, index, elapsed, callback, combatPort
         run.records[run.stage] = {risk = "미참여"}
-        local chapter = chapters[run.stage]
         local points = SurvivorStage.SearchPoints(run.stage)
-        run.objective = #points == chapter.count and {points = points, index = 1, x = points[1].x, y = points[1].y} or nil
+        run.objective = #points == searches[run.stage].count and {points = points, index = 1, x = points[1].x, y = points[1].y} or nil
         run.risk = Place(math.pi * 1.25 + (run.stage - 1) * math.pi / 2)
         if run.objective then run.objective.progress, run.objective.state = 0, "waiting" end
         if run.risk then run.risk.state = "waiting" end
@@ -222,19 +170,19 @@ do
     end
     function SurvivorExpedition.OnKill(dead, isBoss)
         if isBoss or not run.hero or not run.objective or run.objective.state ~= "search" then return end
-        local chapter = chapters[run.stage]
-        if chapter.mode == "courier" and dead == run.objective.courier then
+        local chapter, search = chapters[run.stage], searches[run.stage]
+        if search.mode == "courier" and dead == run.objective.courier then
             run.objective.courier = nil
             Speak(chapter, "beats", 1)
             CompleteSearch()
-        elseif chapter.mode == "study" and Near(run.hero, run.objective, 320) and Near(dead, run.objective, 450) then
+        elseif search.mode == "study" and Near(run.hero, run.objective, 320) and Near(dead, run.objective, 450) then
             run.objective.progress = run.objective.progress + 0.6
-            if run.objective.progress >= chapter.seconds then AdvanceSearch() end
+            if run.objective.progress >= search.seconds then AdvanceSearch() end
         end
     end
     function SurvivorExpedition.Step(dt, elapsed)
         if not run.hero or not RunSession.IsRunning() then return end
-        local age, chapter = elapsed - run.started, chapters[run.stage]
+        local age, chapter, search = elapsed - run.started, chapters[run.stage], searches[run.stage]
         if age >= SurvivorConfig.StageTiming(run.stage).bossStart then
             if run.objective and run.objective.state ~= "complete" then
                 run.objective.state = "closed"; RemoveMarker(run.objective)
@@ -245,11 +193,11 @@ do
         end
         run.pulse = run.pulse + dt
         if run.objective and run.objective.state == "waiting" and age >= 20 and elapsed >= (run.objective.retry or 0) then
-            if chapter.mode == "courier" then
+            if search.mode == "courier" then
                 run.objective.courier = run.combat.spawnCourier(run.objective.points)
                 run.objective.retry = elapsed + 0.5
             end
-            if chapter.mode ~= "courier" or run.objective.courier then
+            if search.mode ~= "courier" or run.objective.courier then
                 run.objective.state = "search"
                 Marker(run.objective, "수색 · " .. chapter.name, 90, 230, 200)
                 PingMinimapEx(run.objective.x, run.objective.y, 4, 90, 230, 200, false)
@@ -261,12 +209,12 @@ do
                 run.objective.deadlineWarned = true
                 Say(string.format("|cff70e6cc수색 종료까지 %d초|r", math.ceil(remaining)))
             end
-            if chapter.mode == "courier" and run.objective.courier then
+            if search.mode == "courier" and run.objective.courier then
                 run.objective.x, run.objective.y = GetUnitX(run.objective.courier), GetUnitY(run.objective.courier)
                 SetTextTagPos(run.objective.tag, run.objective.x, run.objective.y, 90)
-            elseif chapter.seconds then
-                if Near(run.hero, run.objective, chapter.mode == "study" and 260 or 180) then run.objective.progress = run.objective.progress + dt end
-                if run.objective.progress >= chapter.seconds then AdvanceSearch() end
+            elseif search.seconds then
+                if Near(run.hero, run.objective, search.mode == "study" and 260 or 180) then run.objective.progress = run.objective.progress + dt end
+                if run.objective.progress >= search.seconds then AdvanceSearch() end
             elseif Near(run.hero, run.objective, 180) then AdvanceSearch() end
         end
         local riskOpens, riskCloses = RiskWindow()
@@ -292,12 +240,12 @@ do
     end
     function SurvivorExpedition.Status(riskOnly)
         if not run.hero then return "" end
-        local chapter, lines = chapters[run.stage], {}
+        local chapter, search, lines = chapters[run.stage], searches[run.stage], {}
         if not riskOnly and run.objective and run.objective.state == "search" then
             lines[#lines + 1] = "|cff70e6cc선택 수색: " .. chapter.name .. "|r · " .. Locate(run.objective)
             lines[#lines + 1] = string.format("보스 등장 시 수색 종료 · |cffffcc00남은 %d초|r", math.ceil(SurvivorExpedition.SearchRemaining()))
-            lines[#lines + 1] = chapter.action .. (chapter.seconds and string.format(" (%.1f/%.0f초)", math.min(run.objective.progress, chapter.seconds), chapter.seconds)
-                or chapter.mode ~= "courier" and (" (" .. (run.objective.index - 1) .. "/" .. #run.objective.points .. ")") or "")
+            lines[#lines + 1] = chapter.action .. (search.seconds and string.format(" (%.1f/%.0f초)", math.min(run.objective.progress, search.seconds), search.seconds)
+                or search.mode ~= "courier" and (" (" .. (run.objective.index - 1) .. "/" .. #run.objective.points .. ")") or "")
         end
         if run.risk and run.risk.state == "offered" then
             local _, closes = RiskWindow()

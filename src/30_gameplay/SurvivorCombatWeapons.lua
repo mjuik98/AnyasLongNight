@@ -73,7 +73,7 @@ do
         BlzSetSpecialEffectPosition(missile.visual, missile.x, missile.y, missile.z)
         -- The swept step reaches the sphere: no XY-only hits on overhead targets.
         if distance <= step + hitRadius then
-            local target, damage, evolution = missile.target, Sets.HomingDamage(missile, missile.damage), missile.evolution
+            local target, damage, evolution = missile.target, Sets.Modify("homing", missile, nil, missile.damage), missile.evolution
             local mode, weapon = missile.modeValues, missile.weapon
             local x, y, z = ImpactPoint(target)
             ALICE_Kill(missile)
@@ -106,7 +106,7 @@ do
         if GroundTarget(enemy) then
             local dx, dy = GetUnitX(enemy) - zone.x, GetUnitY(enemy) - zone.y
             if dx * dx + dy * dy <= zone.radius * zone.radius then
-                Hit(enemy, Sets.ZoneRampDamage(zone, enemy, zone.damage), zone.weapon, nil, zone.statusScale)
+                Hit(enemy, Sets.Modify("zone", zone, enemy, zone.damage), zone.weapon, nil, zone.statusScale)
             end
         end
         return interval
@@ -432,7 +432,7 @@ do
                 local dx, dy = x - object.x, y - object.y
                 local dz = object.spherical and z - object.z or 0
                 if dx * dx + dy * dy + dz * dz <= object.radius ^ 2 then
-                    local damage = Sets.HomingDamage(object, Sets.ZoneRampDamage(object, u, amount))
+                    local damage = Sets.Modify("homing", object, u, Sets.Modify("zone", object, u, amount))
                     Hit(u, damage, object.weapon, HitKind(object), object.statusScale, object.status)
                     if object.markModel and Enemy(u) then MarkUnit(u, object.markModel, object.pulse + 0.15) end
                     if object.slow > 0 then Status.Slow(u, object.slow, object.slowDuration, object.weapon) end
@@ -539,13 +539,13 @@ do
                         life = 0.2, isAnonymous = true, selfInteractions = ZoneLifetime,
                         lightning = AddLightningEx(orb.weapon == "thunderorb" and "CLPB" or "SPLK", true, px, py, pz, tx, ty, tz)}
                     CreateObject(bolt, SurvivorConfig.chainHitModel, 0.5)
-                    local damage = Sets.HomingDamage(orb, orb.damage) * orb.chainFraction
+                    local damage = Sets.Modify("homing", orb, nil, orb.damage) * orb.chainFraction
                     Hit(target, damage, orb.weapon, nil, orb.statusScale)
                     if Sets.PrimaryTagAttack(orb, "conductor") then
-                        Sets.RelayEnd(orb.weapon, Enemy(target) and target or primary, Enemy(target) and damage or Sets.HomingDamage(orb, orb.damage))
+                        Sets.RelayEnd(orb.weapon, Enemy(target) and target or primary, Enemy(target) and damage or Sets.Modify("homing", orb, nil, orb.damage))
                     end
                 elseif Sets.PrimaryTagAttack(orb, "conductor") then
-                    Sets.RelayEnd(orb.weapon, primary, Sets.HomingDamage(orb, orb.damage))
+                    Sets.RelayEnd(orb.weapon, primary, Sets.Modify("homing", orb, nil, orb.damage))
                 end
             end
         end
@@ -564,7 +564,7 @@ do
         local reach = w.summonKind == "archer" and w.range or w.summonKind == "banshee" and 210
             or w.summonKind == "brute" and 160 or 85
         if (tx - summon.x)^2 + (ty - summon.y)^2 > reach^2 then return false end
-        damage = Sets.SummonDamage(summon.weapon, damage, scale)
+        damage = Sets.Modify("summon", summon.weapon, scale, damage)
         BlzSetSpecialEffectYaw(summon.visual, Atan2(ty - summon.y, tx - summon.x))
         if BlzPlaySpecialEffect then BlzPlaySpecialEffect(summon.visual, ANIM_TYPE_ATTACK) end
         summon.motion = "attack"
@@ -693,7 +693,7 @@ do
                     if Status.CurseStacks(run.units[u]) > 0 then damage = damage * (1 + status.returnBonus) end
                     status = {cursedBonus = status.cursedBonus, maxCurseBonus = status.maxCurseBonus, poison = 0, curse = 0, reaction = 0}
                 end
-                Hit(u, Sets.PierceDamage(blade, u, damage), blade.weapon, nil, blade.statusScale, status)
+                Hit(u, Sets.Modify("pierce", blade, u, damage), blade.weapon, nil, blade.statusScale, status)
             end
         end
         ReleaseCandidates(candidates)
@@ -832,7 +832,7 @@ do
             local u = hit.unit
             if AttackTarget(u) then
                 shard.hitTimes[u] = true
-                Hit(u, Sets.PierceDamage(shard, u, shard.damage), shard.weapon, shard.secondary and "secondary" or nil, shard.statusScale)
+                Hit(u, Sets.Modify("pierce", shard, u, shard.damage), shard.weapon, shard.secondary and "secondary" or nil, shard.statusScale)
                 if shard.cleaned or not RunSession.IsRunning() then return dt end
                 if shard.slow > 0 then Status.Slow(u, shard.slow, shard.slowDuration, shard.weapon) end
                 if Enemy(u) and shard.evolution == "lance" and not shard.secondary then
@@ -909,6 +909,7 @@ do
         end
         ReleaseCandidates(candidates)
         for _, target in ipairs(nearest) do
+            -- ImpactPoint's height from the coordinates read during selection: no second native read.
             local offset = SurvivorConfig.missileImpactHeightByType[GetUnitTypeId(target.unit)] or SurvivorConfig.missileImpactHeight
             local tx, ty, tz = target.x, target.y, Height(target.x, target.y) + GetUnitFlyHeight(target.unit) + offset
             local dx, dy, dz = tx - x, ty - y, tz - z

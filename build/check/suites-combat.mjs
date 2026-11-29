@@ -360,11 +360,11 @@ b=SurvivorAugments.NewBuild('firebolt','multicast');for _=2,7 do SurvivorAugment
 assert(b.stats.multiCount==3 and math.abs(b.stats.multiDamage-.45)<1e-9)
 local hero=CreateUnit(0,'hero',0,0,0);hero.armor=3
 b=SurvivorAugments.NewBuild('firebolt','armor');SurvivorAugments.Recalculate(b,hero)
-assert(hero.armor==5 and SurvivorAugments.OwnedTooltip('armor',b)=='방어력 +2')
+assert(hero.armor==5 and SurvivorAugmentsText.OwnedTooltip('armor',b)=='방어력 +2')
 for _=2,7 do SurvivorAugments.Apply('armor',b,hero)end
 assert(hero.armor==17 and b.stats.armorBonus==14,'Armor is a delta over the base, never restacked')
 SurvivorAugments.Recalculate(b,hero);SurvivorAugments.Recalculate(b,hero);assert(hero.armor==17)
-assert(SurvivorAugments.Preview('armor',SurvivorAugments.NewBuild('firebolt')):find('방어력 0 → ',1,true))
+assert(SurvivorAugmentsText.Preview('armor',SurvivorAugments.NewBuild('firebolt')):find('방어력 0 → ',1,true))
 `);
 
 suite('growth offers preserve guarantees, evolution priority, exclusion fallbacks and exhausted recovery', mocks,
@@ -768,7 +768,7 @@ local hero,build,units=NewCombat('frostshard')
 for i=1,150 do EnemyAt(units,2000+i,0,false)end
 local target=EnemyAt(units,100,0,false);local other=EnemyAt(units,120,0,false)
 local slow=SurvivorCombatStatus.Slow;local freeze=SurvivorCombatStatus.Freeze
-local statuses=Internal('status','statusUnits')
+local statuses=CombatRun().status.units
 SurvivorCombat.TrackWeapons({'blizzard','frostshard'})
 SurvivorMetrics.Enable(true);SurvivorCombat.UpdateStatus(.02)
 local counters=Internal('metrics','counters')
@@ -796,7 +796,7 @@ slow(other,.2,3,'blizzard');GetTriggerUnit=function()return other end
 for _,trigger in ipairs(triggers)do if trigger.event=='death' and not trigger.destroyed then trigger.action()end end
 assert(statuses[other]==nil,'Deaths detach active status ownership immediately')
 SurvivorCombat.Cleanup();SurvivorMetrics.Enable(false)
-hero,build,units=NewCombat('frostshard');assert(next(Internal('status','statusUnits'))==nil)
+hero,build,units=NewCombat('frostshard');assert(next(CombatRun().status.units)==nil)
 SurvivorCombat.Cleanup()
 `);
 
@@ -810,7 +810,7 @@ for _,u in ipairs({target,boss})do units[u].baseColor={210,150,90,220}end
 local apply=SurvivorCombatStatus.Apply
 local slow=SurvivorCombatStatus.Slow
 local freeze=SurvivorCombatStatus.Freeze
-local statuses=Internal('status','statusUnits')
+local statuses=CombatRun().status.units
 local function Color(u,r,g,b,a)
     assert(u.color[1]==r and u.color[2]==g and u.color[3]==b and u.color[4]==a,
         'Unexpected RGB/alpha: '..table.concat(u.color,','))
@@ -851,7 +851,7 @@ SurvivorCombat.ClearBattlefield();Color(boss,210,150,90,220)
 assert(next(statuses)==nil)
 SurvivorCombat.Cleanup()
 hero,build,units=NewCombat('plaguedart')
-assert(next(Internal('status','statusUnits'))==nil)
+assert(next(CombatRun().status.units)==nil)
 SurvivorCombat.Cleanup()
 `);
 
@@ -860,7 +860,7 @@ suite('passive frost stacks preserve accumulation without polling expired states
 local hero,build,units=NewCombat('frostshard');build.stats.sets.frost=true
 local target=EnemyAt(units,100,0,false)
 local slow=SurvivorCombatStatus.Slow;local setHit=SurvivorCombatSets.SetHit
-local statuses=Internal('status','statusUnits');local stacks=Internal('status','frostStackUnits')
+local statuses=CombatRun().status.units;local stacks=CombatRun().status.frost
 slow(target,.3,2,'frostshard');setHit(target,10,'frostshard');now=3;SurvivorCombat.UpdateStatus(.02)
 assert(units[target].slows==nil and statuses[target]==nil and units[target].frostHits==1 and stacks[target])
 SurvivorMetrics.Enable(true);for i=1,1500 do now=now+.02;SurvivorCombat.UpdateStatus(.02)end
@@ -872,7 +872,7 @@ build.stats.sets.frost=true;slow(target,.3,2,'frostshard');setHit(target,10,'fro
 GetTriggerUnit=function()return target end
 for _,t in ipairs(triggers)do if t.event=='death' and not t.destroyed then t.action()end end
 assert(stacks[target]==nil and statuses[target]==nil);SurvivorCombat.Cleanup()
-assert(next(Internal('status','frostStackUnits'))==nil)
+assert(next(CombatRun().status.frost)==nil)
 SurvivorMetrics.Enable(false)
 print('  expired frost: 1500 updates, 0 status unit checks')
 `);
@@ -1056,7 +1056,7 @@ for id,weapon in pairs(SurvivorConfig.weapons)do
     assert(not seen['투사체'],'Broad projectile tag is replaced by homing/piercing roles')
     local build=SurvivorAugments.NewBuild(id,nil,weapon.hero)
     assert(SurvivorAugments.Description(id):find(text,1,true)==1)
-    assert(SurvivorAugments.OwnedTooltip(id,build):find(text,1,true)==1)
+    assert(SurvivorAugmentsText.OwnedTooltip(id,build):find(text,1,true)==1)
 end
 assert(total==28)
 for _,hero in ipairs({'anya','putress'})do
@@ -1066,15 +1066,15 @@ end
 local build=SurvivorAugments.NewBuild('meteor')
 for level=1,7 do
     build.levels.meteor=level;SurvivorAugments.Recalculate(build)
-    local text=SurvivorAugments.OwnedTooltip('meteor',build)
+    local text=SurvivorAugmentsText.OwnedTooltip('meteor',build)
     assert(text:find('[낙하]',1,true) and not text:find('[장판]',1,true))
     assert(not text:find('잔불',1,true) and not text:find('지속 시간',1,true))
-    if level<7 then local preview=SurvivorAugments.Preview('meteor',build);assert(not preview:find('지속',1,true))end
+    if level<7 then local preview=SurvivorAugmentsText.Preview('meteor',build);assert(not preview:find('지속',1,true))end
 end
 local base=build.stats.weapons.meteor.damage
 for _,evolution in ipairs({'meteor_cataclysm','meteor_crater'})do
     build.evolutions.meteor=evolution;SurvivorAugments.Recalculate(build)
-    local text=SurvivorAugments.OwnedTooltip('meteor',build)
+    local text=SurvivorAugmentsText.OwnedTooltip('meteor',build)
     assert(not text:find('잔불',1,true) and not text:find('지속 시간',1,true))
     assert(math.abs(build.stats.weapons.meteor.damage-base*(evolution=='meteor_cataclysm'and 1.8 or 1.4))<1e-9)
 end
@@ -1092,7 +1092,7 @@ for weapon,raw in pairs(ids)do
     for level=1,7 do
         if level>1 then SurvivorAugments.Apply(weapon,build,hero);SurvivorNativeLoadout.Refresh()end
         local tooltip=BlzGetAbilityExtendedTooltip(raw,level-1)
-        assert(tooltip==SurvivorAugments.OwnedTooltip(weapon,build):gsub('\n','|n'))
+        assert(tooltip==SurvivorAugmentsText.OwnedTooltip(weapon,build):gsub('\n','|n'))
         assert(tooltip:find('[소환]',1,true) and tooltip:find('소환 수',1,true) and tooltip:find('공격 간격',1,true))
     end
     local target=EnemyAt(units,70,0,false)
@@ -1142,7 +1142,7 @@ for _,weapon in ipairs({'banshee','shadowarcher','plaguezombie','experiment'})do
     local build=SurvivorAugments.NewBuild(entry.weapon,nil,SurvivorConfig.weapons[entry.weapon].hero)
     build.levels[entry.weapon]=7;SurvivorAugments.Recalculate(build)
     assert(SurvivorAugments.CanChoose(id,build));SurvivorAugments.Apply(id,build)
-    assert(SurvivorAugments.OwnedTooltip(entry.weapon,build):find(entry.text,1,true))
+    assert(SurvivorAugmentsText.OwnedTooltip(entry.weapon,build):find(entry.text,1,true))
     local w=build.stats.weapons[entry.weapon];assert(w.count<=w.cap and w.damage>0 and w.pulse>0)
 end end
 `);
@@ -1157,8 +1157,8 @@ for _,weapon in ipairs({'frostnova','meteor','catalyst','plaguejar'})do
     units[target].curse,units[target].curseUntil=3,10
     for _=1,3 do hit(target,100,weapon)end
     assert(#hits==5 and math.abs(100000-nearby.life-40)<1e-8,'Exactly one small explosion after three direct hits: '..weapon)
-    local record=Internal('sets','tagState')
-    assert(record.burstHits==0 and record.burstReady==2,'Secondary explosion damage does not count toward another proc')
+    local record=CombatRun().sets.stage.destroyer
+    assert(record.hits==0 and record.ready==2,'Secondary explosion damage does not count toward another proc')
     assert(not units[nearby].poison and not units[nearby].curse,'Set explosions do not apply status or reactions')
     local expected=100000-3*124-40*1.24
     assert(math.abs(target.life-expected)<1e-7,'Each victim receives its own curse amplification exactly once')
@@ -1166,7 +1166,7 @@ for _,weapon in ipairs({'frostnova','meteor','catalyst','plaguejar'})do
     now=2;hit(target,100,weapon);assert(nearby.life==99920)
     local before=nearby.life;state='CHOOSING';hit(target,100,weapon);assert(nearby.life==before)
     state='RUNNING';SurvivorCombat.BeginStage(2,now)
-    assert(Internal('sets','tagState').burstHits==0)
+    assert(CombatRun().sets.stage.destroyer==nil,'A new stage drops the explosion counter')
     SurvivorCombat.Cleanup()
 end
 for _,weapon in ipairs({'meteor','monsoon','plaguejar','acidvials'})do
@@ -1185,14 +1185,14 @@ for _,weapon in ipairs({'meteor','monsoon','plaguejar','acidvials'})do
     local damage=build.stats.weapons[weapon].damage
     assert(#hits==1 and math.abs(hits[1].damage-damage*.4)<1e-8,'Extra falling damage resolves once, without normal payloads')
     assert(extra.x==x and extra.y==y,'The extra payload does not follow a moving target')
-    local counters=Internal('sets','tagState')
-    assert(counters.fall[weapon].hits==0 and counters.burstHits==0,'The extra landing never chains into other set effects')
+    local counters=CombatRun().sets.stage
+    assert(counters.bombardier[weapon].hits==0 and (counters.destroyer and counters.destroyer.hits or 0)==0,'The extra landing never chains into other set effects')
     for _=1,4 do SurvivorCombat.CastWeapon(weapon)end;assert(#Extras()==0,'Four-second cooldown')
     now=4;SurvivorCombat.CastWeapon(weapon);assert(#Extras()==1)
     extra=Extras()[1];build.stats.sets.bombardier=false
     local before=#hits;repeat extra.selfInteractions(extra)until extra.cleaned
     assert(#hits==before,'Removing the set cancels a pending set landing')
-    SurvivorCombat.BeginStage(2,now);assert(next(Internal('sets','tagState').fall)==nil)
+    SurvivorCombat.BeginStage(2,now);assert(CombatRun().sets.stage.bombardier==nil)
     SurvivorCombat.Cleanup()
 end
 `);
@@ -1248,12 +1248,12 @@ for _,weapon in ipairs({'banshee','shadowarcher','plaguezombie','experiment'})do
         for i=before+1,#actors do local a=actors[i];if a.identifier=='hsSummonArrow'then a.speed=50000;a.selfInteractions(a)end end
     end
     for i=1,6 do Attack(w.damage,1);assert(hits[#hits].damage==w.damage*(i==6 and 2 or 1),weapon)end
-    local counter=Internal('sets','tagState').summon[weapon]
+    local counter=CombatRun().sets.stage.commander[weapon]
     Attack(w.damage*.5,.5);assert(counter.hits==0,'Multicast helpers do not charge the reinforced attack')
     for _=1,6 do Attack(w.damage,1)end;assert(hits[#hits].damage==w.damage,'Reinforcement has a cooldown')
     now=2;Attack(w.damage,1);assert(hits[#hits].damage==w.damage*2)
     local life=summon.life;state='CHOOSING';summon.selfInteractions(summon);assert(summon.life==life)
-    state='RUNNING';SurvivorCombat.BeginStage(2,now);assert(next(Internal('sets','tagState').summon)==nil)
+    state='RUNNING';SurvivorCombat.BeginStage(2,now);assert(CombatRun().sets.stage.commander==nil)
     SurvivorCombat.Cleanup()
 end
 for _,weapon in ipairs({'frostshard','plaguedart','returnblade','shadowscythe'})do
@@ -1272,7 +1272,7 @@ for _,weapon in ipairs({'frostshard','plaguedart','returnblade','shadowscythe'})
     object.selfInteractions(object);GroupEnumUnitsInRange=enumerate
     assert(#hits==5,'Five enemies crossed by one projectile: '..weapon)
     for i=1,5 do assert(hits[i].unit==targets[i]and math.abs(hits[i].damage-damage*(1+math.min(3,i-1)*.2))<1e-7,'Travel order and capped damage: '..weapon)end
-    local pierce=SurvivorCombatSets.PierceDamage
+    local function pierce(object,target,damage)return SurvivorCombatSets.Modify("pierce",object,target,damage)end
     local extra={weapon=weapon,tagExtra=true};assert(pierce(extra,targets[1],100)==100 and not extra.pierceCount)
     local repeated={weapon=weapon};assert(pierce(repeated,targets[1],100)==100 and pierce(repeated,targets[1],100)==100 and repeated.pierceCount==1)
     SurvivorCombat.Cleanup()
@@ -1353,7 +1353,7 @@ for _,weapon in ipairs({'flamefield','plaguetrail','blizzard','plaguepool'})do
     end
     for i=1,8 do Pulse();assert(math.abs(hits[#hits].damage-zone.damage*(1+math.min(5,i-1)*.1))<1e-8,'Per-target ramp and cap: '..weapon)end
     local before=#hits;state='CHOOSING';Pulse();assert(#hits==before);state='RUNNING'
-    local ramp=SurvivorCombatSets.ZoneRampDamage
+    local function ramp(zone,target,damage)return SurvivorCombatSets.Modify("zone",zone,target,damage)end
     local separate={weapon=weapon};assert(ramp(separate,target,100)==100,'A new overlapping zone starts from its own baseline')
     local fresh=EnemyAt(units,zone.x,zone.y,false);assert(ramp(zone,fresh,100)==100,'A new enemy starts at baseline')
     assert(ramp({weapon=weapon,tagExtra=true},target,100)==100)
@@ -1378,7 +1378,7 @@ for _,weapon in ipairs({'chainlightning','soulchain'})do
     assert(#hits==14,'Additional chain casts do not receive an extra endpoint hit')
     local total=0;for _,hit in ipairs(hits)do total=total+hit.damage end
     assert(math.abs(SurvivorCombat.DamageRows({weapon})[1].damage-total)<1e-7,'All damage belongs to its original weapon')
-    SurvivorCombat.BeginStage(2,now);assert(next(Internal('sets','tagState').relay)==nil)
+    SurvivorCombat.BeginStage(2,now);assert(CombatRun().sets.stage.conductor==nil)
     local boss=EnemyAt(units,100,0,false);units[boss].boss=true;hits={}
     SurvivorCombat.CastWeapon(weapon);assert(#hits==2 and hits[2].unit==boss,'A single boss is a valid endpoint')
     SurvivorCombat.Cleanup()
@@ -1516,7 +1516,7 @@ hit(target,10,'plaguedart',nil,.5,{poison=4});assert(units[target].poison==2,'Ex
 hit(target,10,'plaguedart',nil,.5,{poison=1});assert(units[target].poison==3,'A halved stack never rounds to zero')
 hit(target,10,'plaguedart','secondary',1,{poison=4});assert(units[target].poison==3,'Set procs and ticks never add status')
 now=now+60;SurvivorCombat.UpdateStatus(.02)
-assert(units[target].poison==0 and next(Internal('status','poisonUnits'))==nil,'Expired poison stops ticking')
+assert(units[target].poison==0 and next(CombatRun().status.poison)==nil,'Expired poison stops ticking')
 -- Two poison weapons on one enemy: each share ticks with its own power and credit,
 -- and a reaction consumes both shares in proportion.
 local shared=EnemyAt(units,200,0,false);shared.life=100000
@@ -1539,7 +1539,7 @@ now=now+cfg.reactionCooldown;hit(shared,10,'plaguedart',nil,1,{reaction=1})
 assert(units[shared].poison==4 and units[shared].poisonBy.plaguedart==3 and units[shared].poisonBy.plaguejar==1,
     'A reaction consumes every share in proportion')
 SurvivorCombat.Cleanup()
-assert(next(Internal('status','poisonUnits'))==nil)
+assert(next(CombatRun().status.poison)==nil)
 `);
 
 suite('putress throws follow a Bezier arc and land on the point locked at release', mocks + String.raw`
@@ -1601,7 +1601,7 @@ SurvivorCombat.Cleanup()
 assert(SurvivorAugments.Get('acidvials').icon:find('BTNHealingSalve',1,true) and SurvivorAugments.Get('shadowscythe').icon:find('BTNShadowStrike',1,true))
 Cast('plaguedart');assert(Find('hsFrostShard').visual.color==nil,'Poison keeps its natural green');SurvivorCombat.Cleanup()
 assert(SurvivorAugments.ElementTag('연금술')=='|cffffa040[연금술]|r' and SurvivorAugments.ElementTag('얼음',true)=='|cff6fa8ff[냉기]|r')
-local hero2,build2=NewCombat('plaguejar');assert(SurvivorAugments.OwnedTooltip('plaguejar',build2):find('|cffffa040[연금술]|r',1,true)==1,'Weapon tooltips open with their school tag')
+local hero2,build2=NewCombat('plaguejar');assert(SurvivorAugmentsText.OwnedTooltip('plaguejar',build2):find('|cffffa040[연금술]|r',1,true)==1,'Weapon tooltips open with their school tag')
 SurvivorCombat.Cleanup()
 `);
 
@@ -1706,7 +1706,7 @@ for _,informed in ipairs({false,true})do
     assert(#markers==20 and wave.gapWidth==(informed and math.pi or math.pi/2))
     for i,side in ipairs({-1,1})do
         local ray=markers[18+i];local angle=wave.gap+side*wave.gapWidth/2
-        local reach=wave.waveMaxRadius+wave.width
+        local reach=SurvivorConfig.bossSpecials.wave.maxRadius+wave.width
         assert(ray.model==SurvivorConfig.warningPlaneModel and ray.color[2]==255)
         assert(math.abs(ray.x-math.cos(angle)*reach/2)<1e-7 and math.abs(ray.y-math.sin(angle)*reach/2)<1e-7)
         assert(ray.matrixScale[1]==reach/100 and ray.matrixScale[2]==.08 and ray.alpha==185)
@@ -1719,7 +1719,7 @@ for _,informed in ipairs({false,true})do
     local unsafe=wave.gap+wave.gapWidth/2+.05
     hero.x,hero.y=125*math.cos(unsafe),125*math.sin(unsafe)
     wave:selfInteractions();assert(wave.hit and hero.life<hp,'The warned arc still hits outside the safe wedge')
-    wave.elapsed=wave.delay+(wave.waveMaxRadius-120)/340;wave:selfInteractions()
+    wave.elapsed=wave.delay+(SurvivorConfig.bossSpecials.wave.maxRadius-120)/340;wave:selfInteractions()
     assert(wave.cleaned);for _,effect in ipairs(markers)do assert(effect.destroyed)end
     hero.x,hero.y=400,0
 end

@@ -84,7 +84,7 @@ do
 
     local function Description(id)
         if descriptions[id] == nil then
-            descriptions[id] = SurvivorAugments.OwnedTooltip(id, build):gsub("\n", "|n")
+            descriptions[id] = SurvivorAugmentsText.OwnedTooltip(id, build):gsub("\n", "|n")
             SurvivorMetrics.Count("loadout.descriptions")
         end
         return descriptions[id]

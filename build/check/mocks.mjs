@@ -196,10 +196,10 @@ local internalFiles = {
     lifecycle = {"AnyasLongNight", "SurvivorSetup"}, progression = {"SurvivorProgression"},
     debug = {"SurvivorDebugCommands"}, combat = {"SurvivorCombat", "SurvivorCombatWeapons"},
     sets = {"SurvivorCombatSets"}, status = {"SurvivorCombatStatus"}, hazards = {"SurvivorCombatHazards"},
-    ui = {"SurvivorUI", "SurvivorResultUI"}, narrative = {"SurvivorNarrativeUI"}, speech = {"SurvivorSpeech"},
+    ui = {"SurvivorUI", "SurvivorResultUI", "SurvivorChoiceUI"}, narrative = {"SurvivorNarrativeUI"}, speech = {"SurvivorSpeech"},
     screen = {"SurvivorScreenEffects"}, board = {"SurvivorDamageBoard"}, hud = {"SurvivorNativeHUD"},
     loot = {"SurvivorLootUI"}, loadout = {"SurvivorNativeLoadout"}, inventory = {"SurvivorInventoryPause"},
-    metrics = {"SurvivorMetrics"}, augments = {"SurvivorAugments"}, equipment = {"SurvivorEquipment"},
+    metrics = {"SurvivorMetrics"}, augments = {"SurvivorAugments", "SurvivorStats", "SurvivorAugmentsText"}, equipment = {"SurvivorEquipment", "SurvivorEquipmentRewards"},
     story = {"SurvivorStory"}, stage = {"SurvivorStage"}, expedition = {"SurvivorExpedition"},
 }
 -- Every function defined in the module's files that globals reach (tables up to three
@@ -282,6 +282,12 @@ function NewCombat(weapon)
     SurvivorCombat.Init(hero,build.stats,{minX=-5000,maxX=5000,minY=-5000,maxY=5000},nil,nil,"normal")
     SurvivorCombat.TrackWeapons({weapon})
     return hero,build,CombatRun().units
+end
+-- SurvivorUI.Init's run-owner actions: every one a no-op unless the fixture overrides it.
+function UIActions(overrides)
+    local actions={choose=function()end,reroll=function()end,exclude=function()end,restart=function()end,nextStage=function()end}
+    for key,action in pairs(overrides or {})do actions[key]=action end
+    return actions
 end
 function EnemyAt(units,x,y,fly)
     local u=CreateUnit(12,"enemy",x,y,0); u.flying=fly; u.flyHeight=fly and 300 or 0
