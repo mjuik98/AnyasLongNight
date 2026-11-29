@@ -50,25 +50,10 @@ do
             end)
         end
     end
-    -- Stock assets, resolved through the player's graphics mode. No imported model overrides.
-    local grave = [[Doodads\Cityscape\Props\CityGrave\CityGrave]]
-    local column = [[Doodads\Cityscape\Structures\City_ColumnSingle]]
-    local ice = [[Doodads\Northrend\Rocks\North_IceClaw\North_IceClaw]]
-    local rock = [[Doodads\Northrend\Rocks\North_Rocks\North_Rocks]]
-    local bone = [[Doodads\Northrend\Props\North_Bones\North_Bones]]
-    local broken = [[Doodads\Ashenvale\Structures\AshenBrokenColumn\AshenBrokenColumn]]
-    local rubble = [[Doodads\Ruins\Rocks\CliffRubble_Single\CliffRubble_Single]]
-    local footprint, cart, vial = SurvivorStageData.models.footprint, SurvivorStageData.models.transport, SurvivorStageData.models.supply
-    local pools = {
-        {grave .. "0.mdl", grave .. "1.mdl", grave .. "3.mdl", broken .. "1.mdl", bone .. "2.mdl"},
-        {rock .. "1.mdl", rock .. "4.mdl", rubble .. "0.mdl", rubble .. "2.mdl", bone .. "4.mdl"},
-        {ice .. "0.mdl", ice .. "3.mdl", rock .. "2.mdl", column .. "2_Ruined\\City_ColumnSingle2_Ruined.mdl", ice .. "7.mdl"},
-        {column .. "1_Ruined\\City_ColumnSingle1_Ruined.mdl", column .. "2_Ruined\\City_ColumnSingle2_Ruined.mdl",
-            rubble .. "1.mdl", broken .. "0.mdl", bone .. "3.mdl"},
-        {broken .. "0.mdl", broken .. "1.mdl", rubble .. "2.mdl",
-            [[Doodads\Ashenvale\Props\AshenBrokenObilisk\AshenBrokenObilisk0.mdl]], bone .. "1.mdl"},
-    }
-    local sceneryColors = {{175, 185, 150}, {125, 100, 90}, {190, 215, 245}, {155, 165, 185}, {160, 145, 175}}
+    -- Every stage-specific model, tile and layout comes from SurvivorStageData.stages[index].dressing;
+    -- the index itself only seeds the deterministic variation.
+    local footprint = SurvivorStageData.models.footprint
+    local function Dressing(index) return themes[index].dressing end
     local function Variation(seed, salt)
         -- Local deterministic variation never consumes combat/loot random numbers.
         local value = math.sin(seed * 12.9898 + salt * 78.233) * 43758.5453
@@ -134,7 +119,7 @@ do
         assert(view.currentTheme and run.rect, "Initialize stage presentation before scene scenery")
         if view.sceneProps[key] then return view.sceneProps[key] end
         if #view.effects >= 96 or not Inside(x, y, 32) then return end
-        local effect = Scenery(model, x, y, scale, angle, tint or sceneryColors[view.currentTheme])
+        local effect = Scenery(model, x, y, scale, angle, tint or Dressing(view.currentTheme).tint)
         view.sceneProps[key] = effect
         return effect
     end
@@ -143,56 +128,31 @@ do
         if #view.effects >= 80 or x < run.arena.minX + 128 or x > run.arena.maxX - 128
             or y < run.arena.minY + 128 or y > run.arena.maxY - 128 or InClearing(x, y) then return end
         if IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY) and not OnOwnedWall(x, y) then return end
-        return Scenery(model, x, y, scale, angle, tint or sceneryColors[index])
+        return Scenery(model, x, y, scale, angle, tint or Dressing(index).tint)
     end
     local function Decorate(index, x, y, scale, seed, solid)
         if #view.effects >= 80 or x < run.arena.minX + 128 or x > run.arena.maxX - 128
             or y < run.arena.minY + 128 or y > run.arena.maxY - 128 or InClearing(x, y) then return end
         if not solid and IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY) then return end
-        local models = pools[index]
+        local dressing = Dressing(index)
+        local models = dressing.pool
         local choice = 1 + math.floor(Variation(seed, 4) * #models)
-        if solid and index ~= 3 and choice == #models then choice = 1 end -- Bones do not describe a solid wall.
+        -- The pool's last model is a loose detail (bones) that does not describe a solid wall.
+        if solid and not dressing.solidLast and choice == #models then choice = 1 end
         local model = models[choice]
-        local color, shade = sceneryColors[index], 0.9 + Variation(seed, 7) * 0.1
+        local color, shade = dressing.tint, 0.9 + Variation(seed, 7) * 0.1
         local effect = Scenery(model, x, y, scale, Variation(seed, 5) * math.pi * 2,
             {math.floor(color[1] * shade), math.floor(color[2] * shade), math.floor(color[3] * shade)})
         if effect then BlzSetSpecialEffectRoll(effect, (Variation(seed, 6) - 0.5) * (solid and 0.10 or 0.20)) end
     end
     local function TileAt(index, x, y)
         local patch = math.sin(x / 360 + index) + math.cos(y / 480 - index) + 0.35 * math.sin((x - y) / 190)
-        local distance = math.sqrt(x * x + y * y)
-        if index == 1 then
-            if distance < 340 then return "Ldrt" end
-            if math.abs(distance - 440) < 65 then return patch > 0.6 and "Lrok" or "Ldro" end
-            return patch > 0.15 and "Lgrd" or patch < -1.1 and "Lrok" or "Ldro"
-        elseif index == 2 then
-            -- Burnt road in Lordaeron, with isolated hot debris rather than a lava biome.
-            local edge = math.abs(y - math.sin(x / 550) * 80)
-            local detour = math.abs(y - 950 - math.sin(x / 700) * 90) < 190
-            if edge < 185 or detour then return "Ddrt" end
-            if edge < 315 then return "Ldrt" end
-            if math.abs(math.abs(x) - 780) < 160 and math.abs(math.abs(y) - 430) < 120 then return "Dlvc" end
-            return patch > -0.15 and "Ddkr" or patch < -1.15 and "Ldrt" or "Ddrt"
-        elseif index == 3 then
-            -- Snow remains continuous across the playable district and its visible border.
-            local frozenChannel = math.abs(x - math.sin(y / 760) * 390) < 160
-            return (frozenChannel or (distance > 400 and patch > 1.2)) and "Nice"
-                or patch < -0.45 and "Nsnr" or "Nsnw"
-        elseif index == 4 then
-            local street = math.abs(x - math.sin(y / 900) * 60) < 230 or math.abs(y + 180) < 160
-            if distance < 320 then return patch > 1.0 and "Yrtl" or "Ybtl" end
-            if street then return patch < -1.15 and "Ldrt" or patch > 0.2 and "Yrtl" or "Ybtl" end
-            return patch > 0.65 and "Lrok" or patch < -0.15 and "Ldrt" or "Yrtl"
-        end
-        if distance < 330 then return "Xbtl" end
-        if math.abs(distance - 510) < 75 or math.abs(distance - 980) < 100 then
-            return patch < -0.7 and "Lrok" or "Xbtl"
-        end
-        return patch > 1.25 and distance > 1100 and "Dlvc" or patch < -0.45 and "Lrok" or "Ddkr"
+        return Dressing(index).ground(x, y, patch, math.sqrt(x * x + y * y))
     end
     local function PaintTerrain(index, cx, cy)
         -- Follow the real movement area, with a bounded sight buffer beyond it. A small
         -- central disc leaves the editor biome exposed as soon as the hero walks away.
+        local border = Dressing(index).border
         local minX, minY = math.ceil((run.paintBounds.minX - 64) / 128) * 128 + 64,
             math.ceil((run.paintBounds.minY - 64) / 128) * 128 + 64
         for x = minX, run.paintBounds.maxX, 128 do
@@ -200,16 +160,15 @@ do
                 local dx, dy = x - cx, y - cy
                 local edge = math.min(x - run.paintBounds.minX, run.paintBounds.maxX - x,
                     y - run.paintBounds.minY, run.paintBounds.maxY - y)
-                -- Frosted rock forms a natural snowy border rather than revealing bare dirt.
-                local tile = index == 3 and edge < 512 and "Nsnr" or TileAt(index, dx, dy)
+                local tile = border and edge < border.width and border.tile or TileAt(index, dx, dy)
                 local blighted = themes[index].blight == true and dx * dx + dy * dy > 1000^2 and OnOwnedWall(x, y)
                 Terrain(index, x, y, tile, blighted, true)
             end
         end
     end
     local function PaintConnectedPaths(index)
-        local floor = ({"Ldrt", "Ddrt", "Nice", "Yrtl", "Xbtl"})[index]
-        local verge = ({"Ldro", "Ldrt", "Nsnr", "Ybtl", "Lrok"})[index]
+        local dressing = Dressing(index)
+        local floor, verge = dressing.path, dressing.verge
         local targets = SurvivorStage.SearchPoints(index)
         local approach = SurvivorStage.LandmarkApproach()
         if approach then targets[#targets + 1] = approach end
@@ -235,86 +194,62 @@ do
     local function DressLandmark(index)
         -- The dominant silhouette occupies an already blocked wall. It cannot create
         -- invisible new obstacles or narrow the routes used by search objectives.
+        local landmark = Dressing(index).landmark
         local wall = view.walls[1]
         local x, y = (wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2
-        local gate = [[Doodads\LordaeronSummer\Terrain\Gate\Gate.mdl]]
-        local mainModels = {grave .. "0.mdl", cart, gate,
-            column .. "1_Ruined\\City_ColumnSingle1_Ruined.mdl", gate}
         local function LandmarkProp(model, px, py, scale, angle, tint) return Prop(index, model, px, py, scale, angle, tint) end
         local vertical = wall.y2 - wall.y1 > wall.x2 - wall.x1
-        LandmarkProp(mainModels[index], x, y, index == 1 and 0.85 or 0.65, vertical and math.pi / 2 or 0)
+        local wallAngle = vertical and math.pi / 2 or 0
+        LandmarkProp(landmark.model, x, y, landmark.scale, wallAngle)
+        local flank = landmark.flank
         for _, direction in ipairs({-1, 1}) do
             local px, py = x + (vertical and 0 or direction * 190), y + (vertical and direction * 190 or 0)
-            if index == 1 then px, py = x + direction * 55, y + direction * 35 end
-            LandmarkProp(index == 3 and ice .. "0.mdl" or broken .. "0.mdl", px, py, 0.40, direction * 0.35)
+            if flank.offset then px, py = x + direction * flank.offset[1], y + direction * flank.offset[2] end
+            LandmarkProp(flank.model, px, py, 0.40, direction * 0.35)
         end
-        if index == 2 then
-            LandmarkProp([[Doodads\Dungeon\Rocks\Cave_FieryCrator\Cave_FieryCrator.mdl]], x + 80, y, 0.30)
-            LandmarkProp(vial, x - 40, y - 70, 0.45, 0, {125, 145, 105})
-            LandmarkProp(rubble .. "0.mdl", x + 90, y + 40, 0.40)
-        elseif index == 4 then
-            -- The order itself belongs to the courier. These remain unexamined checkpoint supplies.
-            LandmarkProp(cart, x + 70, y + 30, 0.40, 0.35)
-        elseif index == 5 then
-            LandmarkProp(cart, x + 20, y + 60, 0.45, vertical and math.pi / 2 or 0)
+        for _, extra in ipairs(landmark.extras or {}) do
+            LandmarkProp(extra.model, x + extra.x, y + extra.y, extra.scale,
+                extra.alignWall and wallAngle or extra.angle, extra.tint)
         end
         -- A small forecourt and worn threshold tie the landmark to the surrounding ground.
         -- Terrain texture only: preserve editor height, water, cliffs and pathing.
-        local floor = ({"Ldro", "Ddrt", "Nice", "Yrtl", "Xbtl"})[index]
         for a = -2, 2 do
             for b = 1, 3 do
                 local px = x + (vertical and b * 128 or a * 128)
                 local py = y + (vertical and a * 128 or -b * 128)
                 if px > run.arena.minX + 128 and px < run.arena.maxX - 128 and py > run.arena.minY + 128 and py < run.arena.maxY - 128 then
-                    Terrain(index, px, py, floor, false)
+                    Terrain(index, px, py, landmark.forecourt, false)
                 end
             end
         end
         -- Low details stay beside the wall rather than hiding enemies in the clearing.
-        local floorDetails = {bone .. "2.mdl", rubble .. "0.mdl", ice .. "3.mdl", rubble .. "1.mdl", bone .. "1.mdl"}
         for i = 1, 4 do
-            LandmarkProp(floorDetails[index], x + (vertical and 95 or (i - 2.5) * 85),
+            LandmarkProp(landmark.detail, x + (vertical and 95 or (i - 2.5) * 85),
                 y + (vertical and (i - 2.5) * 85 or -100), 0.16 + i * 0.025, i * 1.3)
         end
     end
     local function DressSearchRoute(index)
         -- Use the same reachable points as gameplay, rather than a competing decorative trail.
         -- Only low, nonblocking details occupy the open route; tall carts stay in existing walls.
+        local route = Dressing(index).route
         for i, point in ipairs(SurvivorStage.SearchPoints(index)) do
-            if index == 1 or index == 2 or index == 5 then
+            if route.footprints then
                 for j = 1, 2 do
                     Prop(index, footprint, point.x - 40 + j * 36, point.y - 45 + j * 23,
-                        0.28, index == 2 and 0 or 0.65, {100, 110, 100})
+                        0.28, route.footprints.angle, route.footprints.tint)
                 end
             end
-            if index == 1 then
-                Prop(index, bone .. "2.mdl", point.x + 105, point.y + 80, 0.20, i * 0.65)
-                Prop(index, bone .. "3.mdl", point.x - 135, point.y + 50, 0.14, i * 0.9)
-            elseif index == 2 then
-                Prop(index, rubble .. "0.mdl", point.x + 115, point.y + 100, 0.18, i * 0.75)
-                Prop(index, rubble .. "2.mdl", point.x - 150, point.y + 70, 0.14, i * 1.1, {95, 85, 80})
-            elseif index == 3 then
-                Prop(index, ice .. "0.mdl", point.x + 155, point.y + 110, 0.24, 0.8)
-                Prop(index, footprint, point.x + 50, point.y + 30, 0.25, 0.7, {135, 170, 200})
-                Prop(index, ice .. "3.mdl", point.x - 135, point.y + 80, 0.18, 2.4)
-            elseif index == 4 then
-                -- A worn street and low debris outline the courier's connected patrol route.
-                Prop(index, rubble .. "1.mdl", point.x + 130, point.y + 90, 0.20, i)
-                Prop(index, rubble .. "2.mdl", point.x - 150, point.y + 65, 0.15, i * 0.8)
-                Terrain(index, point.x, point.y, "Yrtl", false)
-            else
-                Prop(index, bone .. "1.mdl", point.x + 115, point.y + 85, 0.20, i)
-                Prop(index, rubble .. "2.mdl", point.x - 140, point.y + 60, 0.16, i * 1.25)
-                Terrain(index, point.x, point.y, "Xbtl", false)
+            for _, prop in ipairs(route.props or {}) do
+                Prop(index, prop.model, point.x + prop.x, point.y + prop.y, prop.scale,
+                    prop.angle or i * prop.turn, prop.tint)
             end
+            if route.pointTile then Terrain(index, point.x, point.y, route.pointTile, false) end
             -- Broken patches around each real clue distinguish it from the connecting road.
-            local floor, edge = ({"Ldro", "Ldrt", "Nice", "Ybtl", "Xbtl"})[index],
-                ({"Lrok", "Ddkr", "Nsnr", "Ldrt", "Lrok"})[index]
             for a = -2, 2 do
                 for b = -2, 2 do
                     if a * a + b * b <= 5 then
                         Terrain(index, point.x + a * 128, point.y + b * 128,
-                            a * a + b * b <= 1 and floor or edge, false)
+                            a * a + b * b <= 1 and route.clue or route.clueEdge, false)
                     end
                 end
             end
@@ -452,15 +387,8 @@ do
     end
     local function BuildGeometry(index, cx, cy)
         local scale = math.min(1, (run.arena.maxX - run.arena.minX - 384) / 2600, (run.arena.maxY - run.arena.minY - 384) / 2600)
-        local layouts = {
-            {{-900,-450,-700,-250},{650,250,850,450},{-350,850,-150,1050},{350,-1050,550,-850}},
-            {{-1000,350,-350,510},{350,350,1000,510},{-1000,-510,-350,-350},{350,-510,1000,-350}},
-            {{-1000,500,-350,660},{350,500,1000,660},{-660,-1000,-500,-350},{500,-1000,660,-350}},
-            {{-1100,450,-450,610},{450,-610,1100,-450},{-610,-1100,-450,-450},{450,450,610,1100}},
-            {{-1200,-500,-1040,200},{1040,-200,1200,500},{-500,1040,200,1200},{-200,-1200,500,-1040}},
-        }
         local seen = {}
-        for _, box in ipairs(layouts[index]) do
+        for _, box in ipairs(Dressing(index).walls) do
             local x1, y1 = math.floor((cx + box[1] * scale) / 32) * 32, math.floor((cy + box[2] * scale) / 32) * 32
             local x2, y2 = math.ceil((cx + box[3] * scale) / 32) * 32, math.ceil((cy + box[4] * scale) / 32) * 32
             view.walls[#view.walls + 1] = {x1 = x1, y1 = y1, x2 = x2, y2 = y2}
@@ -488,8 +416,10 @@ do
                 end
             end
         end
-        if index == 2 then
-            for _, x in ipairs({-780, 780}) do view.lava[#view.lava + 1] = {x = cx + x * scale, y = cy, radius = 190 * scale} end
+        -- The stage's lava bursts (encounters[index].lava) scale with the arena like its walls.
+        local lava = SurvivorConfig.encounters[index].lava
+        for _, point in ipairs(lava and lava.points or {}) do
+            view.lava[#view.lava + 1] = {x = cx + point.x * scale, y = cy + point.y * scale, radius = point.radius * scale}
         end
         BuildReachable(cx, cy)
         assert(#view.reachable >= 40, "Stage paths must connect to the starting clearing")

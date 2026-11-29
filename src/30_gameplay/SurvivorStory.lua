@@ -441,6 +441,12 @@ do
         if not ok then error(SceneError(message), 0) end
     end
     local function Page(speaker, text) return {speaker = speaker, text = text} end
+    -- A scene's own copy of its pages (SurvivorStageData), which it may replace per page.
+    local function CopyPages(source)
+        local pages = {}
+        for i, page in ipairs(source) do pages[i] = Page(page.speaker, page.text) end
+        return pages
+    end
     local function RememberPages(pages)
         for _, page in ipairs(pages) do SurvivorStory.Remember(page.speaker, page.text) end
     end
@@ -476,12 +482,8 @@ do
     function SurvivorStory.ShowBriefing(hero, onComplete)
         if type(hero) == "function" and onComplete == nil then onComplete, hero = hero, nil end
         SurvivorStory.Cleanup()
-        local pages = {
-            Page("퓨트리스", "스트라솔름 폐허에서 스컬지 무리를 벗어난 언데드가 있다더군. 여왕님께서 데려오라 하셨네."),
-            Page("안야", "내가 길을 열게. 넌 흔적을 살피면서 따라와."),
-            Page("퓨트리스", "리치왕의 목소리를 떨쳐 냈다면 꽤 흥미롭겠군. 연구소에서 살펴볼 만하겠어."),
-            Page("안야", "연구 얘긴 만나고 나서 해. 무슨 일이 있었는지부터 들어 보자."),
-        }
+        local content = SurvivorStageData.briefing
+        local pages = CopyPages(content.pages)
         CreateScene(function()
             local render
             if hero then
@@ -513,9 +515,7 @@ do
                     end
                 end
             end
-            Conversation("briefing", "수색을 시작하며", pages,
-                "어둠의 여왕의 명으로 안야와 퓨트리스가 스트라솔름 폐허로 수색에 나섰다. 안야는 앞서 길을 열고, 퓨트리스는 흔적을 살피기로 했다.\n안야는 찾아낸 언데드에게 먼저 말을 걸어 볼 생각이었다.\n목격된 언데드는 무리와 떨어져 서쪽으로 움직이고 있었다.",
-                onComplete, render, hero, "수색 준비")
+            Conversation("briefing", content.title, pages, content.summary, onComplete, render, hero, "수색 준비")
         end)
     end
     -- A stage scene's props (SurvivorStageData): scenery belongs to the stage, actors to the
@@ -546,11 +546,6 @@ do
                 BlzSetSpecialEffectColor(effect, color[1], color[2], color[3])
             end
         end
-    end
-    local function CopyPages(source)
-        local pages = {}
-        for i, page in ipairs(source) do pages[i] = Page(page.speaker, page.text) end
-        return pages
     end
     function SurvivorStory.ShowInterlude(index, hero, onComplete)
         run.currentStage = index
@@ -652,7 +647,9 @@ do
         end)
     end
     function SurvivorStory.ShowEnding(hero, onComplete)
-        run.currentStage = 5
+        local last = SurvivorConfig.stages
+        local content = SurvivorStageData.stages[last].story.ending
+        run.currentStage = last
         CreateScene(function()
             local x, y = BeginScene(hero)
             local anya = Actor(SurvivorStory.heroModel, x - 180, y + 80, 1, PortraitRed())
@@ -668,18 +665,12 @@ do
             BlzSetSpecialEffectTimeScale(figure, 4)
             Yaw(anya, 0.8); Yaw(putress, 2.4)
             Animation(anya, ANIM_TYPE_STAND); Animation(putress, ANIM_TYPE_STAND)
-            local pages = {
-                Page("안야", "여기 있어. 경비대 휘장을 달았고… 손엔 아직 열쇠 꾸러미를 쥐고 있어."),
-                Page("퓨트리스", "수도 경비대였군. 그래서 하수구 길을 알았어. 집에 닿자 버티던 힘이 끊겼나 보군. 반응은 있지만, 언제 깨어날진 모르겠네."),
-                Page("안야", "스트라솔름에서 여기까지 혼자 돌아온 거야. 이름은 깨어나면 물어보자."),
-                -- Clearing the outer seals in the sewer is what opened the cart's way through the chains.
-                Page("퓨트리스", outside.Finding(5) and "사슬을 풀어 둔 덕에 수레가 지나갈 길은 트였네. 자, 반대쪽을 잡게."
-                    or "수레는 준비됐네. 자, 반대쪽을 잡게."),
-                Page("수색 기록", "두 사람은 그를 하수구 아래 로데론 지하 묘실로 옮겼다.\n이름을 묻는 일은 그가 눈을 뜬 뒤로 미뤘다."),
-            }
-            Conversation("ending", "돌아갈 길", pages,
-                "안야와 퓨트리스는 하수구에서 쓰러진 언데드를 로데론 지하 묘실로 옮겼다.\n그가 깨어나면 이름을 묻기로 했다.", function()
-                SurvivorStory.Record(5)
+            local pages = CopyPages(content.pages)
+            if outside.Finding(last) then
+                for page, line in pairs(content.findingPages or {}) do pages[page] = Page(line.speaker, line.text) end
+            end
+            Conversation("ending", content.title, pages, content.summary, function()
+                SurvivorStory.Record(last)
                 onComplete()
             end, function(page, concise)
                 if page == 1 then

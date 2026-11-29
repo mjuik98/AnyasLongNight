@@ -45,12 +45,15 @@ do
         shadowarcher = {kind = "weapon", name = "그림자 궁수", icon = icons .. "BTNSkeletonArcher.blp", text = "궁수 소환·원거리 집중 사격 · 지상·공중"},
         plaguezombie = {kind = "weapon", name = "역병 좀비", icon = icons .. "BTNGhoul.blp", text = "좀비 무리 소환·근접 중독 · 지상"},
         experiment = {kind = "weapon", name = "봉합 실험체", icon = icons .. "BTNAbomination.blp", text = "실험체 소환·범위 내려찍기 · 지상"},
+        -- Trinkets add amount per level to statName (unit default "%"). display names a
+        -- different wording (SurvivorAugmentsText: cooldown reduction, multicast); projectileOnly
+        -- trinkets are offered only while a projectile weapon is held or can still be taken.
         power = {kind = "trinket", name = "힘의 인장", icon = icons .. "BTNGauntletsOfOgrePower.blp",
             text = "모든 무기 피해 증가", statName = "모든 무기 피해", amount = 0.10},
         haste = {kind = "trinket", name = "신속의 인장", icon = icons .. "BTNGlove.blp",
-            text = "모든 무기 쿨다운 감소", statName = "모든 무기 쿨다운", amount = 0.10},
+            text = "모든 무기 쿨다운 감소", statName = "모든 무기 쿨다운", amount = 0.10, display = "cooldown"},
         velocity = {kind = "trinket", name = "가속의 인장", icon = icons .. "BTNBootsOfSpeed.blp",
-            text = "투사체 속도 증가", statName = "투사체 속도", amount = 0.20},
+            text = "투사체 속도 증가", statName = "투사체 속도", amount = 0.20, projectileOnly = true},
         magnitude = {kind = "trinket", name = "확대의 인장", icon = icons .. "BTNOrbOfFire.blp",
             text = "모든 무기 크기 증가", statName = "모든 무기 크기", amount = 0.15},
         reach = {kind = "trinket", name = "추적의 인장", icon = icons .. "BTNCrystalBall.blp",
@@ -58,7 +61,7 @@ do
         longevity = {kind = "trinket", name = "지속의 인장", icon = icons .. "BTNAnkh.blp",
             text = "모든 무기 지속시간 증가", statName = "모든 무기 지속시간", amount = 0.20},
         multicast = {kind = "trinket", name = "잔향의 인장", icon = icons .. "BTNWand.blp",
-            text = "모든 무기에 추가 공격 발동"},
+            text = "모든 무기에 추가 공격 발동", display = "multicast"},
         vitality = {kind = "trinket", name = "불굴의 인장", icon = icons .. "BTNPeriapt1.blp",
             text = "최대 생명력 증가", statName = "최대 생명력", amount = 60, unit = ""},
         renewal = {kind = "trinket", name = "회복의 인장", icon = icons .. "BTNRingSkull.blp",
@@ -68,7 +71,7 @@ do
         armor = {kind = "trinket", name = "수호의 인장", icon = icons .. "BTNHumanArmorUpOne.blp",
             text = "방어력 증가", statName = "방어력", amount = 2, unit = ""},
         recovery = {kind = "recovery", name = "회복", icon = icons .. "BTNPotionGreenSmall.blp",
-            text = "최대 생명력의 30%를 회복합니다."},
+            text = "최대 생명력의 30%를 회복합니다.", heal = 0.30},
     }
     SurvivorAugmentsData.flavor = {
         firebolt = "끝까지 놓치지 않는 순찰자의 잿불.",

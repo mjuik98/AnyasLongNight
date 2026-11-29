@@ -204,12 +204,12 @@ do
             if bases[id] then fields.throwSpeed = weapon.thrown and projectileSpeed or nil end
             result.weapons[id] = fields
         end
-        -- Putress status per owned weapon; evolutions below may adjust it.
+        -- Status per owned weapon of a status hero (heroes[id].statusEffects); evolutions below may adjust it.
         result.status = {}
         result.poisonDamage = c.status.poisonDamage * math.max(0.1, 1 + power)
         for id, weapon in pairs(c.weapons) do
             local level = levels[id] or 0
-            if level > 0 and weapon.hero == "putress" then
+            if level > 0 and c.heroes[weapon.hero].statusEffects then
                 local function At(list) return list and list[level] or 0 end
                 local poison = At(weapon.poison)
                 if poison > 0 then poison = poison + math.floor(Bonus(build, id, "poison")) end

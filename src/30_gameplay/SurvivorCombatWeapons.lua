@@ -451,13 +451,15 @@ do
         zone.pulseClock = zone.pulseClock + dt
         if zone.pulseClock >= zone.pulse then
             zone.pulseClock = zone.pulseClock - zone.pulse
-            if zone.weapon == "blizzard" then
+            -- A snowfall field (weapons[id].snowfall) drops two flakes of its own model per pulse.
+            local profile = SurvivorConfig.weapons[zone.weapon]
+            if profile.snowfall then
                 zone.snowAngle = (zone.snowAngle or 0) + 0.7
                 for i = 1, 2 do
                     local angle = zone.snowAngle + i * math.pi
                     local x, y = zone.x + math.cos(angle) * zone.radius * 0.55, zone.y + math.sin(angle) * zone.radius * 0.55
                     CreateObject({identifier = "hsSnow", x = x, y = y, z = Height(x, y), life = 0.7,
-                        isAnonymous = true, selfInteractions = ZoneLifetime}, [[Abilities\Spells\Human\Blizzard\BlizzardTarget.mdl]], 0.8)
+                        isAnonymous = true, selfInteractions = ZoneLifetime}, profile.model, 0.8)
                 end
             end
             AreaHit(zone, zone.damage)
@@ -465,8 +467,7 @@ do
         return dt
     end
     local function NewZone(id, x, y, w, damage, status)
-        local model = id == "blizzard" and [[Abilities\Spells\Human\Blizzard\BlizzardTarget.mdl]]
-            or w.model or SurvivorConfig.zoneModel
+        local model = w.model or SurvivorConfig.zoneModel
         CreateObject({identifier = "hsExtraZone", weapon = id, status = status, statusScale = w.statusScale,
             tint = w.tint, markModel = w.markModel, x = x, y = y, z = Height(x, y),
             radius = w.radius, damage = damage, life = w.duration, pulse = w.pulse, pulseClock = w.pulse,
@@ -490,10 +491,11 @@ do
             ALICE_Kill(meteor)
             if land then land(); return dt end
             -- One impact only. The visual expires without a lingering damage callback.
-            CreateObject({identifier = "hsMeteorImpact", weapon = "meteor", x = x, y = y, z = meteor.groundZ,
+            -- The impact and its damage belong to the weapon that cast the meteor.
+            CreateObject({identifier = "hsMeteorImpact", weapon = w.weaponId, x = x, y = y, z = meteor.groundZ,
                 life = 0.6, isAnonymous = true, selfInteractions = ZoneLifetime},
                 SurvivorConfig.meteorImpactModel, math.min(2.5, w.radius / 230))
-            AreaHit({x = x, y = y, z = meteor.groundZ, radius = w.radius, slow = 0, weapon = "meteor", statusScale = w.statusScale}, w.damage)
+            AreaHit({x = x, y = y, z = meteor.groundZ, radius = w.radius, slow = 0, weapon = w.weaponId, statusScale = w.statusScale}, w.damage)
         end
         return dt
     end
@@ -537,7 +539,7 @@ do
                     local tx, ty, tz = ImpactPoint(target)
                     local bolt = {identifier = "hsOrbChain", weapon = orb.weapon, x = tx, y = ty, z = tz,
                         life = 0.2, isAnonymous = true, selfInteractions = ZoneLifetime,
-                        lightning = AddLightningEx(orb.weapon == "thunderorb" and "CLPB" or "SPLK", true, px, py, pz, tx, ty, tz)}
+                        lightning = AddLightningEx(SurvivorConfig.weapons[orb.weapon].lightning or "SPLK", true, px, py, pz, tx, ty, tz)}
                     CreateObject(bolt, SurvivorConfig.chainHitModel, 0.5)
                     local damage = Sets.Modify("homing", orb, nil, orb.damage) * orb.chainFraction
                     Hit(target, damage, orb.weapon, nil, orb.statusScale)
@@ -551,8 +553,13 @@ do
         end
         return dt
     end
+    -- Each summon kind's reach, stand-off distance, targets and attack (SurvivorConfig.summonKinds).
+    local summonKinds = SurvivorConfig.summonKinds
+    for id, weapon in pairs(SurvivorConfig.weapons) do
+        assert(weapon.engine ~= "summon" or summonKinds[weapon.summonKind], "Summon weapon needs a known summonKind " .. id)
+    end
     local function SummonTarget(summon, w)
-        local ground = w.summonKind == "zombie" or w.summonKind == "brute"
+        local ground = summonKinds[w.summonKind].ground
         return ALICE_GetClosestObject(GetUnitX(run.hero), GetUnitY(run.hero), "hsEnemy", w.range,
             function(u) return (ground and GroundEnemy(u) or not ground and Enemy(u))
                 and SurvivorStage.LineClear(summon.x, summon.y, GetUnitX(u), GetUnitY(u)) end)
@@ -561,26 +568,25 @@ do
         local target = SummonTarget(summon, w)
         if not target then return false end
         local tx, ty, tz = ImpactPoint(target)
-        local reach = w.summonKind == "archer" and w.range or w.summonKind == "banshee" and 210
-            or w.summonKind == "brute" and 160 or 85
+        local kind = summonKinds[w.summonKind]
+        local reach = kind.rangeReach and w.range or kind.reach
         if (tx - summon.x)^2 + (ty - summon.y)^2 > reach^2 then return false end
         damage = Sets.Modify("summon", summon.weapon, scale, damage)
         BlzSetSpecialEffectYaw(summon.visual, Atan2(ty - summon.y, tx - summon.x))
         if BlzPlaySpecialEffect then BlzPlaySpecialEffect(summon.visual, ANIM_TYPE_ATTACK) end
         summon.motion = "attack"
         summon.animationTime = 0.35
-        if w.summonKind == "archer" then
+        if kind.attack == "arrow" then
             CreateObject({identifier = "hsSummonArrow", weapon = summon.weapon, x = summon.x, y = summon.y, z = summon.z + 55,
                 target = target, life = 3, remaining = w.range + 300, speed = 850, hitRadius = 24 * w.size,
                 damage = damage, statusScale = scale, isAnonymous = true, selfInteractions = MoveMissile}, SurvivorConfig.missileModel, 0.65 * w.size)
-        elseif w.summonKind == "zombie" then
+        elseif kind.attack == "bite" then
             Hit(target, damage, summon.weapon, nil, scale)
         else
             CreateObject({identifier = "hsSummonImpact", weapon = summon.weapon, x = tx, y = ty, z = tz, life = 0.4,
-                isAnonymous = true, selfInteractions = ZoneLifetime}, w.summonKind == "banshee"
-                    and [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdl]] or SurvivorConfig.slashModel, w.radius / 150)
+                isAnonymous = true, selfInteractions = ZoneLifetime}, kind.impactModel or SurvivorConfig.slashModel, w.radius / 150)
             AreaHit({x = tx, y = ty, z = tz, radius = w.radius, slow = w.slow,
-                slowDuration = 1.2, groundOnly = w.summonKind == "brute", weapon = summon.weapon, statusScale = scale}, damage)
+                slowDuration = 1.2, groundOnly = kind.groundOnly == true, weapon = summon.weapon, statusScale = scale}, damage)
         end
         return true
     end
@@ -599,8 +605,8 @@ do
         local hx, hy = GetUnitX(run.hero), GetUnitY(run.hero)
         local angle = HeroYaw() + math.pi + (summon.slot - 1) * 0.65
         local tx, ty = hx + math.cos(angle) * 100, hy + math.sin(angle) * 100
-        local reach = w.summonKind == "archer" and w.range * 0.8 or w.summonKind == "banshee" and 180
-            or w.summonKind == "brute" and 120 or 60
+        local kind = summonKinds[w.summonKind]
+        local reach = kind.followRange and w.range * kind.followRange or kind.follow
         local moving = true
         if Enemy(summon.target) then
             tx, ty = GetUnitX(summon.target), GetUnitY(summon.target)
@@ -652,7 +658,7 @@ do
             y = math.max(run.bounds.minY + 32, math.min(run.bounds.maxY - 32, y))
             CreateObject({identifier = "hsSummon", weapon = id, summon = true, slot = slot, opaque = true,
                 x = x, y = y, z = Height(x, y), life = w.duration, attackClock = w.pulse, aiClock = 0,
-                isAnonymous = true, selfInteractions = UpdateSummon}, w.model, (w.summonKind == "brute" and 0.8 or 0.9) * w.size)
+                isAnonymous = true, selfInteractions = UpdateSummon}, w.model, summonKinds[w.summonKind].scale * w.size)
             run.summonCounts[id] = slot
         end
     end
@@ -742,7 +748,7 @@ do
         if not target then return end
         x, y, z = ImpactPoint(target)
         CreateObject({identifier = "hsNova", weapon = id, x = x, y = y, z = Height(x, y) + GetUnitFlyHeight(target), life = 0.6,
-            isAnonymous = true, selfInteractions = ZoneLifetime}, w.model or [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdl]], w.radius / 150)
+            isAnonymous = true, selfInteractions = ZoneLifetime}, w.model or SurvivorConfig.novaModel, w.radius / 150)
         AreaHit({x = x, y = y, z = z, radius = w.radius, slow = w.slow, statusScale = w.statusScale,
             slowDuration = w.duration + (w.slowDurationBonus or 0), weapon = id}, w.damage)
     end)
@@ -802,7 +808,7 @@ do
             chainClock = 0, chainInterval = w.chainInterval, chainRange = w.chainRange, chainFraction = w.chainFraction,
             tagExtra = shot and shot.index ~= nil, isAnonymous = true, selfInteractions = orb and MoveOrb or MoveReturnBlade}
         object.statusScale = w.statusScale
-        CreateObject(object, w.model or (orb and [[Abilities\Spells\Orc\LightningShield\LightningShieldTarget.mdl]] or SurvivorConfig.bladeModel),
+        CreateObject(object, w.model or (orb and SurvivorConfig.orbModel or SurvivorConfig.bladeModel),
             w.size * (w.modelScale or 1))
     end
     engines.orb.cast = ProfileCast(function(id, w, shot, x, y, z) LaunchProjectile(id, w, shot, x, y, z, AttackTarget, true) end)

@@ -23,22 +23,29 @@ export function suite(name, before, files, after) {
     } finally { lua.lua_close(L); }
 }
 
-// Configuration, the shared runtime helpers and the stage content every module uses.
-export const config = ['src/00_bootstrap/SurvivorConfig.lua', 'src/00_bootstrap/SurvivorUtil.lua',
-    'src/20_system/SurvivorStageData.lua'];
-export const metrics = 'src/20_system/SurvivorMetrics.lua';
-export const augments = ['src/20_system/SurvivorAugmentsData.lua', 'src/20_system/SurvivorStats.lua',
-    'src/20_system/SurvivorAugments.lua', 'src/20_system/SurvivorAugmentsText.lua'];
-export const combat = ['src/30_gameplay/SurvivorCombatStatus.lua', 'src/30_gameplay/SurvivorCombatSets.lua',
-    'src/30_gameplay/SurvivorCombatHazards.lua', 'src/30_gameplay/SurvivorCombatSupplies.lua', 'src/30_gameplay/SurvivorCombatHero.lua',
-    'src/30_gameplay/SurvivorCombatEnemies.lua', 'src/30_gameplay/SurvivorCombatWeapons.lua', 'src/30_gameplay/SurvivorCombat.lua'];
-export const uiModules = ['src/30_gameplay/SurvivorScreenEffects.lua', 'src/30_gameplay/SurvivorNativeHUD.lua',
-    'src/30_gameplay/SurvivorDamageBoard.lua', 'src/30_gameplay/SurvivorSpeech.lua',
-    'src/30_gameplay/SurvivorNarrativeUI.lua', 'src/30_gameplay/SurvivorResultUI.lua', 'src/30_gameplay/SurvivorChoiceUI.lua',
-    'src/30_gameplay/SurvivorUI.lua'];
+// The source lists suites load, taken from build/source-order.json so a module added
+// inside a group's range joins that group's suites without a second list. Every group
+// keeps the bundle's order.
+const sourceOrder = JSON.parse(fs.readFileSync(path.join(root, 'build/source-order.json'), 'utf8'));
+function Source(name) {
+    const file = sourceOrder.find(entry => entry.endsWith('/' + name + '.lua'));
+    assert(file, 'Unknown source module ' + name);
+    return file;
+}
+// The contiguous modules of source-order.json from first to last, both included.
+function SourceRange(first, last) {
+    const from = sourceOrder.indexOf(Source(first)), to = sourceOrder.indexOf(Source(last));
+    assert(from <= to, 'Source range out of order: ' + first + '..' + last);
+    return sourceOrder.slice(from, to + 1);
+}
 
-export const equipment = ['src/20_system/SurvivorEquipmentData.lua', 'src/20_system/SurvivorEquipment.lua',
-    'src/20_system/SurvivorEquipmentRewards.lua'];
+// Configuration, the shared runtime helpers and the stage content every module uses.
+export const config = ['SurvivorConfig', 'SurvivorUtil', 'SurvivorStageData'].map(Source);
+export const metrics = Source('SurvivorMetrics');
+export const augments = SourceRange('SurvivorAugmentsData', 'SurvivorAugmentsText');
+export const combat = SourceRange('SurvivorCombatStatus', 'SurvivorCombat');
+export const uiModules = SourceRange('SurvivorScreenEffects', 'SurvivorUI');
+
+export const equipment = SourceRange('SurvivorEquipmentData', 'SurvivorEquipmentRewards');
 // The run lifecycle and the modules it splits out (setup choices, level rewards, chat commands).
-export const lifecycle = ['src/30_gameplay/SurvivorSetup.lua', 'src/30_gameplay/SurvivorProgression.lua',
-    'src/30_gameplay/SurvivorDebugCommands.lua', 'src/00_bootstrap/AnyasLongNight.lua'];
+export const lifecycle = SourceRange('SurvivorSetup', 'AnyasLongNight');

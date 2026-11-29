@@ -118,23 +118,23 @@ do
         return table.concat(lines, "\n")
     end
     for name, engine in pairs(engines) do assert(engine.rows, "Weapon engine needs tooltip rows " .. name) end
+    -- How each trinket states its effect, by entry.display (SurvivorAugmentsData; default
+    -- "amount"): owned(entry, build, level) is the held tooltip, preview(entry, build, level)
+    -- the growth card's before → after. Filled below once Delta exists.
+    local trinketDisplays
+    -- A projectile-only trinket says when no held weapon uses it yet.
+    local function ProjectileNote(entry, build)
+        return entry.projectileOnly and not SurvivorAugments.HasProjectileWeapon(build)
+            and "\n|cffffcc00현재 적용 무기 없음|r" or ""
+    end
     function SurvivorAugmentsText.OwnedTooltip(id, build)
         local entry, stats = catalog[id], build.stats
         local level = SurvivorAugments.Level(build, id)
         local description = entry.text
         if entry.kind == "weapon" then
             description = WeaponTooltip(id, entry, stats)
-        elseif id == "multicast" then
-            description = string.format("추가 공격 +%d회\n추가 공격 피해 %.0f%%",
-                stats.multiCount, stats.multiDamage * 100)
-        elseif id == "haste" then
-            description = string.format("모든 무기 쿨다운 -%.1f%%", (1 - 1 / (1 + level * entry.amount)) * 100)
         elseif entry.kind == "trinket" then
-            description = string.format("%s +%.0f%s", entry.statName,
-                level * entry.amount * (entry.unit and 1 or 100), entry.unit or "%")
-            if id == "velocity" and not SurvivorAugments.HasProjectileWeapon(build) then
-                description = description .. "\n|cffffcc00현재 적용 무기 없음|r"
-            end
+            description = trinketDisplays[entry.display or "amount"].owned(entry, build, level) .. ProjectileNote(entry, build)
         end
         local evolved = build.evolutions and build.evolutions[id]
         if evolved then description = description .. "\n|cffffcc00진화: " .. catalog[evolved].name .. "|r\n" .. catalog[evolved].text end
@@ -158,32 +158,58 @@ do
         return label .. " " .. StatNumber(before, decimals) .. suffix .. " → |cff80ff80"
             .. StatNumber(after, decimals) .. suffix .. change .. "|r"
     end
+    trinketDisplays = {
+        -- statName +N per level (unit default "%").
+        amount = {
+            owned = function(entry, _, level)
+                return string.format("%s +%.0f%s", entry.statName, level * entry.amount * (entry.unit and 1 or 100), entry.unit or "%")
+            end,
+            preview = function(entry, _, level)
+                local amount = entry.amount * (entry.unit and 1 or 100)
+                local before = level * amount
+                return Delta(entry.statName, before, before + amount, 0, entry.unit or "%")
+            end,
+        },
+        -- Cooldown speed bonus shown as the reduction it gives: 1 - 1 / (1 + bonus).
+        cooldown = {
+            owned = function(entry, _, level)
+                return string.format("모든 무기 쿨다운 -%.1f%%", (1 - 1 / (1 + level * entry.amount)) * 100)
+            end,
+            preview = function(entry, _, level)
+                return Delta(entry.statName, (1 / (1 + level * entry.amount) - 1) * 100,
+                    (1 / (1 + (level + 1) * entry.amount) - 1) * 100, 1, "%")
+            end,
+        },
+        -- Extra attacks and their damage share (SurvivorStats.Multicast).
+        multicast = {
+            owned = function(_, build)
+                return string.format("추가 공격 +%d회\n추가 공격 피해 %.0f%%", build.stats.multiCount, build.stats.multiDamage * 100)
+            end,
+            preview = function(_, build, level)
+                local count, share = SurvivorStats.Multicast(level + 1)
+                local lines = {}
+                if build.stats.multiCount ~= count then
+                    lines[#lines + 1] = Delta("추가 공격", build.stats.multiCount, count, 0, "회")
+                end
+                if build.stats.multiDamage ~= share then
+                    lines[#lines + 1] = Delta("추가 공격 피해", build.stats.multiDamage * 100, share * 100, 0, "%")
+                end
+                return table.concat(lines, "\n")
+            end,
+        },
+    }
+    for id, entry in pairs(catalog) do
+        assert(entry.kind ~= "trinket" or trinketDisplays[entry.display or "amount"], "Unknown trinket display " .. id)
+    end
     function SurvivorAugmentsText.Preview(id, build)
-        if id == "recovery" then return "생명력 30% 회복\n무기·장신구 슬롯을 사용하지 않습니다." end
         local entry = catalog[id]
+        if entry.kind == "recovery" then
+            return string.format("생명력 %d%% 회복\n무기·장신구 슬롯을 사용하지 않습니다.", math.floor(entry.heal * 100 + 0.5))
+        end
         if entry.kind == "evolution" then return "진화 선택 후 변경 불가" end
-        if id == "multicast" then
-            local count, share = SurvivorStats.Multicast(SurvivorAugments.Level(build, id) + 1)
-            local lines = {}
-            if build.stats.multiCount ~= count then
-                lines[#lines + 1] = Delta("추가 공격", build.stats.multiCount, count, 0, "회")
-            end
-            if build.stats.multiDamage ~= share then
-                lines[#lines + 1] = Delta("추가 공격 피해", build.stats.multiDamage * 100, share * 100, 0, "%")
-            end
-            return table.concat(lines, "\n")
-        end
-        if id == "haste" then
-            local level = SurvivorAugments.Level(build, id)
-            return Delta(entry.statName, (1 / (1 + level * entry.amount) - 1) * 100,
-                (1 / (1 + (level + 1) * entry.amount) - 1) * 100, 1, "%")
-        end
         if entry.kind == "trinket" then
-            local amount = entry.amount * (entry.unit and 1 or 100)
-            local before = SurvivorAugments.Level(build, id) * amount
-            return Delta(entry.statName, before, before + amount, 0, entry.unit or "%")
-                .. (id == "velocity" and not SurvivorAugments.HasProjectileWeapon(build)
-                    and "\n|cffffcc00현재 적용 무기 없음|r" or "")
+            return trinketDisplays[entry.display or "amount"].preview(entry, build, SurvivorAugments.Level(build, id))
+                .. ProjectileNote(entry, build)
         end
         local preview = {levels = {}, equipmentBonuses = build.equipmentBonuses,
             talentTotals = build.talentTotals, evolutions = build.evolutions}

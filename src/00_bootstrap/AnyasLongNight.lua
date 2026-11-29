@@ -116,26 +116,38 @@ do
         run.hero, run.build, run.stats, run.offers = nil, nil, nil, nil
         run.rewardLevel, run.rerollsRemaining = nil, 0
     end
+    -- Each supply pickup kind (SurvivorConfig.bonusProps.drops) applies its effect and
+    -- returns the notice to show.
+    local bonusEffects = {
+        recovery = function(config)
+            local maximum, before = BlzGetUnitMaxHP(run.hero), GetWidgetLife(run.hero)
+            local after = math.min(maximum, before + maximum * config.healFraction)
+            SetWidgetLife(run.hero, after)
+            return "|cff88ff99회복의 룬 · 생명력 +" .. math.floor(after - before) .. "|r"
+        end,
+        experienceProp = function(config)
+            local amount = math.floor(config.experience * SurvivorConfig.stageXP[run.stage])
+            SurvivorProgression.AwardXP(amount)
+            return "|cffbbaaff경험치의 서 · 경험치 +" .. amount .. "|r"
+        end,
+        purge = function()
+            return "|cffffcc88소멸의 룬 · 주변 적 " .. SurvivorCombat.PurgeNearby() .. " 처치|r"
+        end,
+        timeStop = function(config)
+            SurvivorCombat.StopTime()
+            return string.format("|cff88ddff정지의 룬 · 적과 적 투사체 %g초 정지|r", config.timeStopDuration)
+        end,
+    }
+    for _, drop in ipairs(SurvivorConfig.bonusProps.drops) do
+        assert(bonusEffects[drop.kind], "Supply drop needs an effect " .. drop.kind)
+    end
     local function BonusReward(kind)
         local ok, message = pcall(function()
             if not RunSession.IsRunning() or not SurvivorUtil.UnitLive(run.hero) then return end
-            local config = SurvivorConfig.bonusProps
-            if kind == "recovery" then
-                local maximum, before = BlzGetUnitMaxHP(run.hero), GetWidgetLife(run.hero)
-                local after = math.min(maximum, before + maximum * config.healFraction)
-                SetWidgetLife(run.hero, after)
-                SurvivorUtil.Present("bonus notice", SurvivorUI.Notify, "|cff88ff99회복의 룬 · 생명력 +" .. math.floor(after - before) .. "|r")
-            elseif kind == "experienceProp" then
-                local amount = math.floor(config.experience * SurvivorConfig.stageXP[run.stage])
-                SurvivorProgression.AwardXP(amount)
-                SurvivorUtil.Present("bonus notice", SurvivorUI.Notify, "|cffbbaaff경험치의 서 · 경험치 +" .. amount .. "|r")
-            elseif kind == "purge" then
-                local count = SurvivorCombat.PurgeNearby()
-                SurvivorUtil.Present("bonus notice", SurvivorUI.Notify, "|cffffcc88소멸의 룬 · 주변 적 " .. count .. " 처치|r")
-            elseif kind == "timeStop" then
-                SurvivorCombat.StopTime()
-                SurvivorUtil.Present("bonus notice", SurvivorUI.Notify, string.format("|cff88ddff정지의 룬 · 적과 적 투사체 %g초 정지|r", config.timeStopDuration))
-            end
+            local effect = bonusEffects[kind]
+            if not effect then return end
+            local notice = effect(SurvivorConfig.bonusProps)
+            SurvivorUtil.Present("bonus notice", SurvivorUI.Notify, notice)
         end)
         -- Purge kills run inside this pickup event; teardown waits for the session callback.
         if not ok then RunSession.RequestFail(message) end

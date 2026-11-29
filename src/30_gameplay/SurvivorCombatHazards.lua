@@ -10,7 +10,7 @@ do
     local Alive = SurvivorUtil.UnitLive
     local Height = SurvivorUtil.TerrainZ
     local Enemy, HostileStopped, SetUnitPause, UnitTime, ImpactPoint, FaceMissile, HurtHero
-    local CreateObject, DestroyObject, TrackHostile, ZoneLifetime, WarningStrip, SegmentDistanceSquared, MoveEnemy
+    local CreateObject, DestroyObject, TrackHostile, ZoneLifetime, WarningStrip, SegmentDistanceSquared, MoveEnemy, SpawnEnemy
     local Stage, Boss, BossDefeated, Bounds, EnemyCount, ExtendWarning, Outside
     function SurvivorCombatHazards.Bind(combat)
         Enemy, HostileStopped = combat.Enemy, combat.HostileStopped
@@ -18,7 +18,7 @@ do
         ImpactPoint, FaceMissile, HurtHero = combat.ImpactPoint, combat.FaceMissile, combat.HurtHero
         CreateObject, DestroyObject, TrackHostile = combat.CreateObject, combat.DestroyObject, combat.TrackHostile
         ZoneLifetime, WarningStrip, SegmentDistanceSquared = combat.ZoneLifetime, combat.WarningStrip, combat.SegmentDistanceSquared
-        MoveEnemy = combat.MoveEnemy
+        MoveEnemy, SpawnEnemy = combat.MoveEnemy, combat.SpawnEnemy
         -- Values the combat owner changes during a run are read when needed.
         Stage, Boss, BossDefeated, Bounds = combat.Stage, combat.Boss, combat.BossDefeated, combat.Bounds
         EnemyCount, ExtendWarning = combat.EnemyCount, combat.ExtendWarning
@@ -141,7 +141,7 @@ do
                 local y = rush.ay + rush.sa * along + rush.ca * side
                 if x > bounds.minX and x < bounds.maxX and y > bounds.minY and y < bounds.maxY
                     and not IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY) then
-                    local success, unit = SurvivorCombat.Spawn(false, "melee")
+                    local success, unit = SpawnEnemy(false, "melee")
                     if not success then return end
                     local record = run.units[unit]
                     SetUnitX(unit, x); SetUnitY(unit, y)

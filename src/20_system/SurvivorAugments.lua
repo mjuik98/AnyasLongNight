@@ -69,9 +69,10 @@ do
     for id in pairs(SurvivorConfig.weaponProfiles) do
         bonusKeys[id] = {damagePct = true, speedPct = true, areaPct = true, duration = true, slowDuration = true}
     end
-    -- Putress gear may also add poison stacks or reaction damage to one weapon.
+    -- A status hero's gear (SurvivorConfig.heroes[id].statusEffects) may also add poison
+    -- stacks or reaction damage to one weapon.
     for id, weapon in pairs(SurvivorConfig.weapons) do
-        if weapon.hero == "putress" then bonusKeys[id].poison, bonusKeys[id].reactionPct = true, true end
+        if SurvivorConfig.heroes[weapon.hero].statusEffects then bonusKeys[id].poison, bonusKeys[id].reactionPct = true, true end
     end
     function SurvivorAugments.Get(id) return catalog[id] end
     -- The growth-card order (a copy): every weapon and trinket, then the evolutions.
@@ -190,7 +191,8 @@ do
         local entry = catalog[id]
         if not entry or entry.kind == "recovery" or build.excluded[id] then return false end
         local heroId = build.hero or SurvivorConfig.defaultHero
-        if id == "velocity" and not SurvivorAugments.HasProjectileWeapon(build) then
+        -- A projectile-only trinket needs a projectile weapon now or one this build can still take.
+        if entry.projectileOnly and not SurvivorAugments.HasProjectileWeapon(build) then
             if #build.weapons >= SurvivorConfig.weaponSlots then return false end
             local future = false
             for weapon, profile in pairs(SurvivorConfig.weapons) do
@@ -298,11 +300,12 @@ do
         return true
     end
     function SurvivorAugments.Apply(id, build, hero)
-        if id == "recovery" then
+        local entry = catalog[id]
+        if entry and entry.kind == "recovery" then
             for _, candidate in ipairs(order) do
                 assert(not SurvivorAugments.CanChoose(candidate, build), "Recovery only after all available growth ends")
             end
-            SetWidgetLife(hero, math.min(BlzGetUnitMaxHP(hero), GetWidgetLife(hero) + BlzGetUnitMaxHP(hero) * 0.30))
+            SetWidgetLife(hero, math.min(BlzGetUnitMaxHP(hero), GetWidgetLife(hero) + BlzGetUnitMaxHP(hero) * entry.heal))
             return
         end
         assert(SurvivorAugments.CanChoose(id, build), "Unavailable growth choice")

@@ -8,13 +8,6 @@ do
     local Height = SurvivorUtil.TerrainZ
     local CleanupCall = RunSession.Attempt
     local Enemy, UnitTimeStopped, CreateObject, ZoneLifetime, HeroYaw, MeleeGuard, Outside
-    -- Per hero and stage; the playing hero speaks its own escape line.
-    local escapeLines = {
-        anya = {"위험했네… 여기서 벗어나자.", "불길이 코앞이었어. 빠지자.", "냉기가 스며들기 전에 물러나자.",
-            "포위됐어. 길을 다시 열자.", "물길로 빠지자. 아직 끝나지 않았어."},
-        putress = {"이미 썩은 몸이라도 여기서 끝날 순 없지.", "불길은 시약까지 태워 버려. 일단 물러나지.", "약병이 얼기 전에 자리를 옮기지.",
-            "포위라… 계산이 틀렸군. 다시 길을 내지.", "물길로 빠진다. 아직 데려갈 자가 남았어."},
-    }
     function SurvivorCombatHero.Bind(combat)
         Enemy, UnitTimeStopped = combat.Enemy, combat.UnitTimeStopped
         CreateObject, ZoneLifetime, HeroYaw, MeleeGuard = combat.CreateObject, combat.ZoneLifetime, combat.HeroYaw, combat.MeleeGuard
@@ -147,8 +140,9 @@ do
             "|cffbbaaff그림자 탈출 · " .. (moved and "순간 이동" or "제자리 보호")
             .. string.format("|r\n생명력 최소 %d%% · %g초 무적\n다음 스테이지에서 재충전",
                 math.floor(SurvivorConfig.escapeLifeFloor * 100 + 0.5), SurvivorConfig.escapeDuration), 50, "escape")
-        local heroId, profile = SurvivorUtil.HeroOf(hero)
-        local lines = escapeLines[heroId] or escapeLines.anya
+        -- The playing hero speaks its own escape line for this stage (SurvivorConfig.heroes[id].lines).
+        local _, profile = SurvivorUtil.HeroOf(hero)
+        local lines = profile.lines.escape
         SurvivorUtil.Present("escape line", Outside.Say, profile.name, lines[run.stage] or lines[1])
     end
     -- The hero's damage event: post-mitigation, before HP subtraction; catches native melee too.

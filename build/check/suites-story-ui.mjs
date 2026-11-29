@@ -1714,7 +1714,7 @@ SetInternal('lifecycle','initialized',true)
 state='READY';AnyasLongNight.Start()
 assert(not setupShown.difficulty and not setupShown.weapon and not setupShown.trinket)
 assert(not AnyasLongNight.RetrySame(),'Cannot retry before selecting a complete setup')
-local selections={DIFFICULTY='normal',WEAPON=SurvivorConfig.startingWeapons[1],TRINKET=SurvivorConfig.startingTrinkets[1]}
+local selections={DIFFICULTY='normal',WEAPON=SurvivorConfig.heroes.anya.startingWeapons[1],TRINKET=SurvivorConfig.startingTrinkets[1]}
 for _,kind in ipairs({'DIFFICULTY','WEAPON','TRINKET'})do
     assert(AnyasLongNight.OpenSetup(kind) and AnyasLongNight.SelectSetup(kind,selections[kind]))
 end
@@ -2059,7 +2059,7 @@ end
 assert(RunSession.Finish('test')and hero.removed and not halted and periodic==nil)
 local cast=SurvivorCombat.CastWeapon
 SurvivorCombat.CastWeapon=function(id)lastFirstCast=id;return cast(id)end
-for _,id in ipairs(SurvivorConfig.startingWeapons)do
+for _,id in ipairs(SurvivorConfig.heroes.anya.startingWeapons)do
     AnyasLongNight.Start();assert(AnyasLongNight.OpenSetup('WEAPON')and AnyasLongNight.SelectSetup('WEAPON',id))
     ClickFrame(frames.AnyasLongNightSetupStart)
     local nextHero=LifecycleRun().hero

@@ -13,8 +13,6 @@ do
         local function Percent(multiplier) return math.floor((multiplier - 1) * 100 + 0.5) end
         return string.format("적 피해 +%d%%%s출현량 +%d%%", Percent(challenge.enemyDamage), separator, Percent(challenge.spawnRate))
     end
-    -- Lines outside a chapter, per hero; a hero without an entry speaks the Anya text.
-    local heroLines = {anya = {riskDone = "챙겼어. 이제 빠지자."}, putress = {riskDone = "회수했다. 이제 물러나지."}}
     -- combat is the run owner's port {grantRecovery, spawnCourier, releaseCourier};
     -- this module never reaches into SurvivorCombat, which already queries it.
     -- Everything one run owns: the journal records per stage, then the current stage's
@@ -62,15 +60,18 @@ do
         -- Presentation: also reached from kill callbacks inside weapon hit loops.
         SurvivorUtil.Present("expedition notice", outside.Notify, text)
     end
-    -- The playing hero speaks its own line; chapter[heroId] overrides the Anya text.
-    -- records[stage].reply keeps the Anya text because story scenes reuse it.
+    -- The playing hero speaks its own line. A chapter is written in the default hero's voice
+    -- and chapter[heroId] overrides it; lines outside a chapter come from the hero profile
+    -- (SurvivorConfig.heroes[id].lines). records[stage].reply keeps the default text because
+    -- story scenes reuse it.
     local function Speak(chapter, key, index)
         local id, profile = SurvivorUtil.HeroOf(run.hero)
-        local lines = chapter and chapter[id] or heroLines[id]
+        local lines = profile.lines
+        if chapter then lines = chapter[id] end
         local text = lines and lines[key]
         if index then text = text and text[index] end
         if text == nil then
-            text = chapter and chapter[key] or heroLines.anya[key]
+            text = (chapter or SurvivorConfig.heroes[SurvivorConfig.defaultHero].lines)[key]
             if index then text = text[index] end
         end
         SurvivorUtil.Present("expedition line", outside.Say, profile.name, text)

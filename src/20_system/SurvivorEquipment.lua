@@ -49,7 +49,10 @@ do
                 catalog[#catalog + 1] = entry
             end
             entry.name, entry.flavor = set.prefix .. " " .. part.name, set.flavor
-            entry.set, entry.rarity, entry.hero = id, part.rarity, set.hero or (not set.shared and "anya" or nil)
+            -- A set belongs to one hero (set.hero) or is shared by both; there is no implicit owner.
+            assert((set.hero ~= nil) ~= (set.shared == true) and (set.shared or SurvivorConfig.heroes[set.hero]),
+                "A set names its hero or is shared: " .. id)
+            entry.set, entry.rarity, entry.hero = id, part.rarity, set.hero
             set.pieces[#set.pieces + 1] = entry.id
         end
     end

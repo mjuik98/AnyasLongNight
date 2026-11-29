@@ -114,8 +114,10 @@ SurvivorConfig = {
     -- Growth trinket -> native indicator item rawcode (SurvivorNativeLoadout and the build tools).
     trinketRawcodes = {power = "HsT1", haste = "HsT2", reach = "HsT3", velocity = "HsT4", magnitude = "HsT5", longevity = "HsT6",
         multicast = "HsT7", vitality = "HsT8", renewal = "HsT9", stride = "HsTA", armor = "HsTB"},
+    -- Native abilities the loadout adds or rewrites (SurvivorNativeLoadout): the stat details
+    -- panel, the equipment interface whose tooltip shows talent points, and the escape passive.
+    loadoutRawcodes = {statDetails = "ASde", interface = "ASpc", escape = "HsAE"},
     startingWeapon = "firebolt",
-    startingWeapons = {"firebolt", "chainlightning", "orbitblade", "frostshard"},
     -- Playable heroes. A locked hero would be listed in setup but could not start a run.
     -- story fills the setup description panel; previewSkin is the setup preview model
     -- (the story's portrait proxies carry the HeroAnya/Putress models).
@@ -123,15 +125,25 @@ SurvivorConfig = {
     heroes = {
         anya = {name = "안야", unitId = FourCC("Uany"), icon = [[ReplaceableTextures\CommandButtons\BTNAnya.blp]],
             previewSkin = FourCC("hsPA"), previewAnimation = "cinematic stand 1",
+            startingWeapons = {"firebolt", "chainlightning", "orbitblade", "frostshard"},
             text = "화염·번개·칼날·얼음 무기로 몰려오는 적을 즉시 정리합니다.",
             story = "스트라솔름 폐허에서 스컬지 무리를 벗어난 언데드가 목격됐다.\n"
-                .. "안야는 퓨트리스와 함께 그 흔적을 쫓아 불타는 시가지와 납골당, 로데론 수도의 하수구까지 긴 밤의 수색에 나선다."},
+                .. "안야는 퓨트리스와 함께 그 흔적을 쫓아 불타는 시가지와 납골당, 로데론 수도의 하수구까지 긴 밤의 수색에 나선다.",
+            lines = {riskDone = "챙겼어. 이제 빠지자.",
+                escape = {"위험했네… 여기서 벗어나자.", "불길이 코앞이었어. 빠지자.", "냉기가 스며들기 전에 물러나자.",
+                    "포위됐어. 길을 다시 열자.", "물길로 빠지자. 아직 끝나지 않았어."}}},
         putress = {name = "퓨트리스", unitId = FourCC("HsPu"), icon = [[ReplaceableTextures\CommandButtons\BTNPutress.blp]],
             previewSkin = FourCC("hsPP"), previewAnimation = "stand",
             text = "독·어둠·연금술 무기로 중독과 저주를 쌓아 반응으로 터뜨립니다.",
             story = "스트라솔름 폐허에서 스컬지 무리를 벗어난 언데드가 목격됐다.\n"
                 .. "퓨트리스는 안야와 함께 그 흔적을 쫓아 불타는 시가지와 납골당, 로데론 수도의 하수구까지 긴 밤의 수색에 나선다.",
-            startingWeapons = {"plaguedart", "plaguetrail", "deathcoil", "plaguejar"}},
+            startingWeapons = {"plaguedart", "plaguetrail", "deathcoil", "plaguejar"},
+            -- Her weapons stack poison and curses into reactions (SurvivorStats status), and her
+            -- gear may add poison stacks or reaction damage to one weapon.
+            statusEffects = true,
+            lines = {riskDone = "회수했다. 이제 물러나지.",
+                escape = {"이미 썩은 몸이라도 여기서 끝날 순 없지.", "불길은 시약까지 태워 버려. 일단 물러나지.", "약병이 얼기 전에 자리를 옮기지.",
+                    "포위라… 계산이 틀렸군. 다시 길을 내지.", "물길로 빠진다. 아직 데려갈 자가 남았어."}}},
     },
     -- Setup preview shot: the hero floats lift above the ground at x/y (map center when nil)
     -- and the camera looks north from distance, pitch degrees down, with this field of view.
@@ -152,13 +164,15 @@ SurvivorConfig = {
         meteor = {hero = "anya", rawcode = "HsWA", tags = {"낙하", "폭발"}, engine = "meteor", element = "화염"},
         chainlightning = {hero = "anya", rawcode = "HsW3", tags = {"연쇄"}, engine = "chain", element = "번개"},
         monsoon = {hero = "anya", rawcode = "HsW5", tags = {"낙하"}, engine = "strike", element = "번개"},
-        thunderorb = {hero = "anya", rawcode = "HsWB", tags = {"유도", "연쇄"}, engine = "orb", element = "번개", projectile = true},
+        thunderorb = {hero = "anya", rawcode = "HsWB", tags = {"유도", "연쇄"}, engine = "orb", element = "번개", projectile = true,
+            lightning = "CLPB"},
         orbitblade = {hero = "anya", rawcode = "HsW4", tags = {"근접"}, engine = "orbit", element = "칼날"},
         frontslash = {hero = "anya", rawcode = "HsW6", tags = {"근접"}, engine = "cone", element = "칼날"},
         returnblade = {hero = "anya", rawcode = "HsWC", tags = {"관통"}, engine = "boomerang", element = "칼날", projectile = true},
         frostshard = {hero = "anya", rawcode = "HsW7", tags = {"관통"}, engine = "pierce", element = "얼음", projectile = true},
         frostnova = {hero = "anya", rawcode = "HsW8", tags = {"폭발"}, engine = "nova", element = "얼음"},
-        blizzard = {hero = "anya", rawcode = "HsW9", tags = {"장판"}, engine = "field", element = "얼음"},
+        blizzard = {hero = "anya", rawcode = "HsW9", tags = {"장판"}, engine = "field", element = "얼음",
+            model = [[Abilities\Spells\Human\Blizzard\BlizzardTarget.mdl]], snowfall = true},
         -- Putress: per-level status tables (poison stacks, curse stacks, reaction multiplier).
         -- thrown = delivered by a Bezier arc that lands on the locked target point; throwModel/throwScale
         -- pick the flying model (default throw.model), model stays the landing/residue effect.
@@ -308,6 +322,21 @@ SurvivorConfig = {
     meteorModel = [[Abilities\Weapons\FireBallMissile\FireBallMissile.mdl]],
     meteorImpactModel = [[Objects\Spawnmodels\Other\NeutralBuildingExplosion\NeutralBuildingExplosion.mdl]],
     missileModel = [[Abilities\Weapons\SearingArrow\SearingArrowMissile.mdl]],
+    -- Default effects of the nova burst and the chasing orb when the weapon names no model.
+    novaModel = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdl]],
+    orbModel = [[Abilities\Spells\Orc\LightningShield\LightningShieldTarget.mdl]],
+    -- Summon behaviour per weapons[id].summonKind. reach: attack reach (rangeReach: the weapon's
+    -- range); follow: how close it stands to its target (followRange: a fraction of the range);
+    -- ground: only ground enemies; attack: "arrow" (a homing arrow), "bite" (one direct hit) or
+    -- "slam" (an area hit at the target, impactModel default slashModel; groundOnly hits);
+    -- scale: the model scale before the weapon size.
+    summonKinds = {
+        banshee = {reach = 210, follow = 180, attack = "slam", scale = 0.9,
+            impactModel = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdl]]},
+        archer = {rangeReach = true, followRange = 0.8, attack = "arrow", scale = 0.9},
+        zombie = {reach = 85, follow = 60, ground = true, attack = "bite", scale = 0.9},
+        brute = {reach = 160, follow = 120, ground = true, attack = "slam", groundOnly = true, scale = 0.8},
+    },
     zoneModel = "Abilities\\Spells\\Human\\FlameStrike\\FlameStrike1.mdl",
     chainFalloff = 0.85,
     chainHitModel = [[Abilities\Weapons\Bolt\BoltImpact.mdl]],
@@ -330,7 +359,7 @@ SurvivorConfig = {
     --   pattern: the boss attack (a bossSpecials kind, "target"/"cross" blasts, or "cycle")
     --   advantage: the boss mechanic softened by the stage's expedition finding (consumed once)
     --   riskReward: risk-chest offers (epicChance % per card; 100 = epic only)
-    --   lava (hazard timing), meleeScale, enrage (boss life fraction, blast interval), bossSupport
+    --   lava (hazard timing and its burst points around the centre, scaled with the arena), meleeScale, enrage (boss life fraction, blast interval), bossSupport
     encounters = {
         {ranged = 15, flying = 0, rangedStart = 45, flyingStart = 90,
             meleeSpeed = 1, meleeLife = 1, meleeName = "폐허 배회자", rangedName = "썩은 활잡이", flyingName = "폐허 가고일", bossName = "시체 수집자", pattern = "target",
@@ -339,7 +368,8 @@ SurvivorConfig = {
         {ranged = 45, flying = 10, rangedStart = 15, flyingStart = 90,
             meleeSpeed = 1.15, meleeLife = 0.85, meleeName = "잿더미 구울", rangedName = "불씨 술사", flyingName = "잿빛 가고일", bossName = "불타는 도살자", pattern = "dash",
             search = {count = 4, angles = {2.95, 2.2, 0.95, 0.2}, distance = 1050, mode = "route"}, advantage = {special = "dash", noTrail = true},
-            riskReward = {label = "희귀 이상", epicChance = 20}, lava = {first = 35, interval = 22, delay = 1.8}},
+            riskReward = {label = "희귀 이상", epicChance = 20}, lava = {first = 35, interval = 22, delay = 1.8,
+                points = {{x = -780, y = 0, radius = 190}, {x = 780, y = 0, radius = 190}}}},
         {ranged = 15, flying = 45, rangedStart = 20, flyingStart = 10,
             meleeSpeed = 1, meleeLife = 1, meleeName = "서리 망령", rangedName = "냉기 강령술사", flyingName = "서리날개 가고일", bossName = "납골당 파수꾼", pattern = "wave",
             search = {count = 1, mode = "study", seconds = 8}, advantage = {special = "wave", gapWidth = math.pi},
@@ -406,7 +436,6 @@ SurvivorConfig = {
     frostModel = "Abilities\\Spells\\Other\\FrostArrows\\NagaColdArrowMissile.mdl",
 }
 
-SurvivorConfig.heroes.anya.startingWeapons = SurvivorConfig.startingWeapons
 do
     local c, listed = SurvivorConfig, {}
     -- Profile engines share one boss-reward stat list unless they name their own.
@@ -446,7 +475,9 @@ do
         assert(not engine.profile and engine.weapon ~= id, "Base overrides belong to a secondary core-engine weapon " .. id)
         for key in pairs(overrides) do assert(engine.base[key] ~= nil, "Unknown base override " .. id .. "." .. key) end
     end
-    for _, profile in pairs(c.heroes) do
+    for heroId, profile in pairs(c.heroes) do
+        -- The hero's own voice outside the stage chapters: risk completion and one escape line per stage.
+        assert(profile.lines and profile.lines.riskDone and #profile.lines.escape == c.stages, "Hero needs its lines " .. heroId)
         for _, id in ipairs(profile.startingWeapons) do
             assert(c.weapons[id] and c.heroes[c.weapons[id].hero] == profile, "Foreign starting weapon " .. id)
         end

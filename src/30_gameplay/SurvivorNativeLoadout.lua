@@ -7,9 +7,12 @@ do
     -- Indicator rawcodes come from SurvivorConfig (weapons[id].rawcode, trinketRawcodes).
     local weapons, trinkets = {}, SurvivorConfig.trinketRawcodes
     for id, weapon in pairs(SurvivorConfig.weapons) do weapons[id] = weapon.rawcode end
+    -- The native ability codes this loadout adds or rewrites (SurvivorConfig.loadoutRawcodes).
+    local codes = SurvivorConfig.loadoutRawcodes
+    -- The shadow escape rule (SurvivorCombatHero) states its own numbers.
+    local escapeText = string.format("치명적인 피해를 받을 시 %d%%의 생명력으로 생존합니다.|n주변 적이 적은 방향으로 최대 %d 거리 순간 이동하고, %g초|n동안 무적 상태가 됩니다.",
+        math.floor(SurvivorConfig.escapeLifeFloor * 100 + 0.5), SurvivorConfig.escapeDistances[1], SurvivorConfig.escapeDuration)
     local weaponPositions = {{0, 2}, {1, 2}, {2, 2}, {3, 2}, {2, 1}, {3, 1}}
-    local hero, build
-    local ownsStatDetails = false
     -- Hidden item-stat passives feed the renamed ASde rows (build/build.mjs).
     -- Only HsCD stays live: automatic weapon clocks never read native cooldowns.
     -- The others are real engine modifiers (amplification, vampirism, resolve,
@@ -23,97 +26,103 @@ do
         {code = "HsDU", field = "Ocr1", stat = "commonDurationBonus", scale = 100},
         {code = "HsPS", field = "Ocr1", stat = "commonProjectileSpeedBonus", scale = 100},
     }
-    local ownedDisplays, displayValues = {}, {}
-    local originalInterfaceText
-    local items, textCache = {}, {}
-    local descriptions, titles, descriptionRevision = {}, {}, nil
-    local talentEarned, talentGranted, talentSpent, refreshSerial, talentRetry = 0, 0, 0, 0, 0
-    local talentChoices, pointItems = {}, {}
-    local ownsTalentController, campaignTalentLevel = false, 0
-    local deliveringTalent = false
+    -- Everything one run's loadout owns: the hero and build, the abilities it added (and
+    -- the campaign talent level it removed), the indicator items, the text caches and the
+    -- talent point ledger. Cleanup swaps in a fresh NewRun() before any native call.
+    local function NewRun()
+        return {
+            hero = nil, build = nil, ownsStatDetails = false, ownsTalentController = false, campaignTalentLevel = 0,
+            ownedDisplays = {}, displayValues = {}, originalInterfaceText = nil,
+            items = {}, textCache = {}, descriptions = {}, titles = {}, descriptionRevision = nil,
+            -- earned: points the stages awarded; granted: delivered as point items; spent: chosen tiers.
+            talentEarned = 0, talentGranted = 0, talentSpent = 0, refreshSerial = 0, talentRetry = 0,
+            talentChoices = {}, pointItems = {}, deliveringTalent = false,
+        }
+    end
+    local run = NewRun()
 
     function SurvivorNativeLoadout.TalentStatus()
-        return talentGranted - talentSpent, talentEarned, talentEarned - talentGranted
+        return run.talentGranted - run.talentSpent, run.talentEarned, run.talentEarned - run.talentGranted
     end
     local function DeliverTalentPoint()
-        for item in pairs(pointItems) do if not SurvivorUtil.ItemExists(item) then pointItems[item] = nil end end
-        if deliveringTalent or talentGranted >= talentEarned or refreshSerial < talentRetry or IsUnitPaused(hero) then return end
-        talentRetry = refreshSerial + 20 -- Retry rejected pickups without a new timer or a busy item loop.
-        local item = CreateItem(FourCC(SurvivorConfig.talents.pointItem), GetUnitX(hero), GetUnitY(hero))
+        for item in pairs(run.pointItems) do if not SurvivorUtil.ItemExists(item) then run.pointItems[item] = nil end end
+        if run.deliveringTalent or run.talentGranted >= run.talentEarned or run.refreshSerial < run.talentRetry or IsUnitPaused(run.hero) then return end
+        run.talentRetry = run.refreshSerial + 20 -- Retry rejected pickups without a new timer or a busy item loop.
+        local item = CreateItem(FourCC(SurvivorConfig.talents.pointItem), GetUnitX(run.hero), GetUnitY(run.hero))
         if item == nil then return end
-        pointItems[item] = true -- Own the handle before native pickup callbacks can fail.
-        local owner = hero
-        deliveringTalent = true
-        local ok, accepted = pcall(UnitAddItem, hero, item)
-        deliveringTalent = false
+        run.pointItems[item] = true -- Own the handle before native pickup callbacks can fail.
+        local owner = run.hero
+        run.deliveringTalent = true
+        local ok, accepted = pcall(UnitAddItem, run.hero, item)
+        run.deliveringTalent = false
         if not ok then error(accepted) end
-        if hero ~= owner then return end
+        if run.hero ~= owner then return end
         if accepted then
-            talentGranted = talentGranted + 1
-            if not SurvivorUtil.ItemExists(item) then pointItems[item] = nil end
-        else pointItems[item] = nil; RemoveItem(item) end
+            run.talentGranted = run.talentGranted + 1
+            if not SurvivorUtil.ItemExists(item) then run.pointItems[item] = nil end
+        else run.pointItems[item] = nil; RemoveItem(item) end
     end
     local function ReconcileTalents()
         local changed = false
-        for tier = 1, talentGranted do
-            if talentChoices[tier] == nil then
+        for tier = 1, run.talentGranted do
+            if run.talentChoices[tier] == nil then
                 local selected
                 for _, entry in ipairs(SurvivorConfig.talents.tiers[tier]) do
-                    if GetUnitAbilityLevel(hero, FourCC(entry.id)) > 0 then
+                    if GetUnitAbilityLevel(run.hero, FourCC(entry.id)) > 0 then
                         assert(selected == nil, "Multiple native talents selected in one tier")
                         selected = entry.id
                     end
                 end
                 if selected then
-                    talentChoices[tier], talentSpent, changed = selected, talentSpent + 1, true
-                    UnitMakeAbilityPermanent(hero, true, FourCC(selected))
+                    run.talentChoices[tier], run.talentSpent, changed = selected, run.talentSpent + 1, true
+                    UnitMakeAbilityPermanent(run.hero, true, FourCC(selected))
                 end
             end
         end
-        if changed then SurvivorAugments.SetTalents(build, talentChoices, hero) end
+        if changed then SurvivorAugments.SetTalents(run.build, run.talentChoices, run.hero) end
         return changed
     end
     function SurvivorNativeLoadout.GrantStageTalent(index)
-        assert(SurvivorUtil.UnitExists(hero), "Talent points need a live loadout")
-        if index <= talentEarned then return false end
-        assert(index == talentEarned + 1 and index <= #SurvivorConfig.talents.tiers, "Invalid talent point stage")
-        talentEarned, talentRetry = index, 0
+        assert(SurvivorUtil.UnitExists(run.hero), "Talent points need a live loadout")
+        if index <= run.talentEarned then return false end
+        assert(index == run.talentEarned + 1 and index <= #SurvivorConfig.talents.tiers, "Invalid talent point stage")
+        run.talentEarned, run.talentRetry = index, 0
         SurvivorNativeLoadout.Refresh()
         return true
     end
 
     local function Description(id)
-        if descriptions[id] == nil then
-            descriptions[id] = SurvivorAugmentsText.OwnedTooltip(id, build):gsub("\n", "|n")
+        if run.descriptions[id] == nil then
+            run.descriptions[id] = SurvivorAugmentsText.OwnedTooltip(id, run.build):gsub("\n", "|n")
             SurvivorMetrics.Count("loadout.descriptions")
         end
-        return descriptions[id]
+        return run.descriptions[id]
     end
     local function Title(id, level)
-        if titles[id] == nil then
-            titles[id] = SurvivorAugments.Get(id).name .. " · "
+        if run.titles[id] == nil then
+            run.titles[id] = SurvivorAugments.Get(id).name .. " · "
                 .. (level == SurvivorConfig.growthMaxLevel and "MAX" or "Lv." .. level)
-            if build.evolutions[id] then titles[id] = SurvivorAugments.Get(build.evolutions[id]).name .. " · 진화" end
+            if run.build.evolutions[id] then run.titles[id] = SurvivorAugments.Get(run.build.evolutions[id]).name .. " · 진화" end
         end
-        return titles[id]
+        return run.titles[id]
     end
     local function UpdateTrinketText(item, id)
-        local level = SurvivorAugments.Level(build, id)
+        local level = SurvivorAugments.Level(run.build, id)
         local title, description = Title(id, level), Description(id)
-        if textCache[id] == title .. description then return end
+        if run.textCache[id] == title .. description then return end
         BlzSetItemName(item, title)
         BlzSetItemTooltip(item, title)
         BlzSetItemExtendedTooltip(item, description)
         BlzSetItemDescription(item, description)
         SetItemCharges(item, level)
-        textCache[id] = title .. description
+        run.textCache[id] = title .. description
     end
 
     local function ReadMainSlots(main)
         main = main or {}
-        main.items, main.positions, main.size = {}, {}, math.min(6, UnitInventorySize(hero))
+        main.items, main.positions, main.size = {}, {}, math.min(6, UnitInventorySize(run.hero))
         for slot = 0, main.size - 1 do
-            local item = UnitItemInSlot(hero, slot)
+            local item = UnitItemInSlot(run.hero, slot)
             main.items[slot] = item
             if item ~= nil then main.positions[item] = slot end
         end
@@ -125,11 +134,11 @@ do
         RemoveItem(item)
     end
     local function EnsureTrinket(id, main)
-        local item = items[id]
+        local item = run.items[id]
         if SurvivorUtil.ItemExists(item) and main.positions[item] ~= nil then return item, false end
         -- The native inventory can reject additions while the hero is paused for
         -- a level-up choice. Keep the learned level and create its indicator later.
-        if IsUnitPaused(hero) or not SurvivorUtil.UnitLive(hero) then return nil, false end
+        if IsUnitPaused(run.hero) or not SurvivorUtil.UnitLive(run.hero) then return nil, false end
         -- A native UI move into the expanded bag must not hide a learned trinket
         -- forever or alter its bonuses. Restore only our indicator, never other gear.
         local empty
@@ -138,27 +147,27 @@ do
         end
         if empty == nil then
             -- A displaced indicator is never loot; remove it even if all slots are full.
-            if item ~= nil then RemoveIndicator(item, main); items[id] = nil; return nil, true end
+            if item ~= nil then RemoveIndicator(item, main); run.items[id] = nil; return nil, true end
             return nil, false
         end
-        if item ~= nil then RemoveIndicator(item, main); items[id] = nil end
+        if item ~= nil then RemoveIndicator(item, main); run.items[id] = nil end
         local typeId = FourCC(trinkets[id])
         -- UnitAddItemToSlotById hides the created handle when insertion fails.
         -- Own the handle before insertion so a failed attempt cannot leak ground loot.
-        item = CreateItem(typeId, GetUnitX(hero), GetUnitY(hero))
+        item = CreateItem(typeId, GetUnitX(run.hero), GetUnitY(run.hero))
         assert(item ~= nil and GetItemTypeId(item) == typeId, "Missing native trinket object: " .. trinkets[id])
-        items[id], textCache[id] = item, nil
+        run.items[id], run.textCache[id] = item, nil
         SetItemDroppable(item, false)
         SetItemPawnable(item, false)
         SetItemDropOnDeath(item, false)
         -- Native pickup/UI observers must see the concise current-level text.
         UpdateTrinketText(item, id)
-        local added = UnitAddItem(hero, item)
+        local added = UnitAddItem(run.hero, item)
         -- Native insertion can choose another slot or reject the main inventory.
         -- Refresh only after a transaction; unchanged indicators share the first scan.
         ReadMainSlots(main)
         if not added or main.positions[item] == nil then
-            items[id] = nil
+            run.items[id] = nil
             RemoveIndicator(item, main)
             return nil, true
         end
@@ -166,100 +175,100 @@ do
     end
     local function RefreshStatDisplay(display, paused)
         local id = FourCC(display.code)
-        local level = GetUnitAbilityLevel(hero, id)
+        local level = GetUnitAbilityLevel(run.hero, id)
         if level == 0 then
-            assert(UnitAddAbility(hero, id), "Missing native stat display " .. display.code)
-            ownedDisplays[display.code], displayValues[display.code] = true, nil
-            UnitMakeAbilityPermanent(hero, true, id)
+            assert(UnitAddAbility(run.hero, id), "Missing native stat display " .. display.code)
+            run.ownedDisplays[display.code], run.displayValues[display.code] = true, nil
+            UnitMakeAbilityPermanent(run.hero, true, id)
             -- Keep the passive active for ASde, without taking a command-card slot.
-            BlzUnitDisableAbility(hero, id, false, true)
+            BlzUnitDisableAbility(run.hero, id, false, true)
             level = 1
         end
-        local value = (display.live or paused) and build.stats[display.stat] * (display.scale or 1) or 0
-        if displayValues[display.code] == value then return end
+        local value = (display.live or paused) and run.build.stats[display.stat] * (display.scale or 1) or 0
+        if run.displayValues[display.code] == value then return end
         -- Suspend the old modifier, populate the inactive rank, then reactivate.
         -- Updating an ability field alone can leave a cached passive bonus intact.
         local nextLevel = level == 1 and 2 or 1
-        BlzUnitDisableAbility(hero, id, true, true)
-        local ability = assert(BlzGetUnitAbility(hero, id), "Missing stat display handle " .. display.code)
+        BlzUnitDisableAbility(run.hero, id, true, true)
+        local ability = assert(BlzGetUnitAbility(run.hero, id), "Missing stat display handle " .. display.code)
         assert(BlzSetAbilityRealLevelField(ability, ConvertAbilityRealLevelField(FourCC(display.field)), nextLevel - 1, value),
             "Could not update native stat display " .. display.code)
-        SetUnitAbilityLevel(hero, id, nextLevel)
-        assert(GetUnitAbilityLevel(hero, id) == nextLevel, "Could not refresh native stat display " .. display.code)
-        BlzUnitDisableAbility(hero, id, false, true)
-        displayValues[display.code] = value
+        SetUnitAbilityLevel(run.hero, id, nextLevel)
+        assert(GetUnitAbilityLevel(run.hero, id) == nextLevel, "Could not refresh native stat display " .. display.code)
+        BlzUnitDisableAbility(run.hero, id, false, true)
+        run.displayValues[display.code] = value
     end
     -- Combat calls this on every pause transition, before units resume.
     function SurvivorNativeLoadout.RefreshStatDisplays()
-        if not SurvivorUtil.UnitExists(hero) then return end
+        if not SurvivorUtil.UnitExists(run.hero) then return end
         -- Combat sets this for every pause reason (see SurvivorCombat.SetPaused); the
         -- regeneration flag is not used here because interactive panels keep it false.
-        local paused = build.stats.combatPaused == true
+        local paused = run.build.stats.combatPaused == true
         for _, display in ipairs(statDisplays) do RefreshStatDisplay(display, paused) end
     end
     function SurvivorNativeLoadout.Refresh()
-        if not SurvivorUtil.UnitExists(hero) then return end
+        if not SurvivorUtil.UnitExists(run.hero) then return end
         SurvivorMetrics.Count("loadout.refreshes")
-        refreshSerial = refreshSerial + 1
+        run.refreshSerial = run.refreshSerial + 1
         DeliverTalentPoint()
         local talentsChanged = ReconcileTalents()
         SurvivorNativeLoadout.RefreshStatDisplays()
-        if descriptionRevision ~= build.revision then
-            descriptions, titles, descriptionRevision = {}, {}, build.revision
+        if run.descriptionRevision ~= run.build.revision then
+            run.descriptions, run.titles, run.descriptionRevision = {}, {}, run.build.revision
         end
         local available, earned, pending = SurvivorNativeLoadout.TalentStatus()
         local interfaceState = available .. ":" .. earned .. ":" .. pending
-        if textCache.interface ~= interfaceState then
-            textCache.interface = interfaceState
-            local entry = FourCC("ASpc")
+        if run.textCache.interface ~= interfaceState then
+            run.textCache.interface = interfaceState
+            local entry = FourCC(codes.interface)
             local presentation = SurvivorConfig.talents.interface
             BlzSetAbilityTooltip(entry, presentation.title, 0)
             BlzSetAbilityExtendedTooltip(entry, string.format(
                 presentation.format,
                 available, earned, pending > 0 and ("|n포인트 전달 대기: " .. pending .. "개") or ""), 0)
         end
-        local passive = FourCC("HsAE")
-        if GetUnitAbilityLevel(hero, passive) == 0 then
-            assert(UnitAddAbility(hero, passive), "Missing Anya escape passive HsAE")
-            UnitMakeAbilityPermanent(hero, true, passive)
-            textCache.escapeReady = nil
+        local passive = FourCC(codes.escape)
+        if GetUnitAbilityLevel(run.hero, passive) == 0 then
+            assert(UnitAddAbility(run.hero, passive), "Missing escape passive " .. codes.escape)
+            UnitMakeAbilityPermanent(run.hero, true, passive)
+            run.textCache.escapeReady = nil
         end
         local ready, remaining = SurvivorCombat.EscapeStatus()
-        if textCache.escapeReady ~= ready then
-            BlzUnitDisableAbility(hero, passive, not ready, false)
-            textCache.escapeReady = ready
+        if run.textCache.escapeReady ~= ready then
+            BlzUnitDisableAbility(run.hero, passive, not ready, false)
+            run.textCache.escapeReady = ready
         end
         local state = remaining > 0 and ("보호 중 · " .. math.ceil(remaining) .. "초") or ready and "사용 가능" or "소진 · 다음 스테이지에서 재충전"
-        if textCache.escape ~= state then
-            textCache.escape = state
+        if run.textCache.escape ~= state then
+            run.textCache.escape = state
             BlzSetAbilityTooltip(passive, "그림자 탈출 · " .. state, 0)
-            BlzSetAbilityExtendedTooltip(passive, "치명적인 피해를 받을 시 30%의 생명력으로 생존합니다.|n주변 적이 적은 방향으로 최대 400 거리 순간 이동하고, 2.5초|n동안 무적 상태가 됩니다.", 0)
+            BlzSetAbilityExtendedTooltip(passive, escapeText, 0)
         end
-        for slot, id in ipairs(build.weapons) do
+        for slot, id in ipairs(run.build.weapons) do
             local code = weapons[id]
             assert(code ~= nil, "Missing native weapon presentation: " .. id)
-            local abilityId, level = FourCC(code), SurvivorAugments.Level(build, id)
-            if GetUnitAbilityLevel(hero, abilityId) == 0 then
+            local abilityId, level = FourCC(code), SurvivorAugments.Level(run.build, id)
+            if GetUnitAbilityLevel(run.hero, abilityId) == 0 then
                 -- Reserve (1, 1) for escape; weapons fill the bottom row then (2, 1)/(3, 1).
                 -- Keep movement and patrol commands in their existing positions.
                 BlzSetAbilityPosX(abilityId, weaponPositions[slot][1])
                 BlzSetAbilityPosY(abilityId, weaponPositions[slot][2])
-                assert(UnitAddAbility(hero, abilityId), "Missing passive weapon object: " .. code)
-                UnitMakeAbilityPermanent(hero, true, abilityId)
-                textCache[id] = nil
+                assert(UnitAddAbility(run.hero, abilityId), "Missing passive weapon object: " .. code)
+                UnitMakeAbilityPermanent(run.hero, true, abilityId)
+                run.textCache[id] = nil
             end
-            if GetUnitAbilityLevel(hero, abilityId) ~= level then SetUnitAbilityLevel(hero, abilityId, level) end
+            if GetUnitAbilityLevel(run.hero, abilityId) ~= level then SetUnitAbilityLevel(run.hero, abilityId, level) end
             local title = Title(id, level)
             local description = Description(id)
             local signature = title .. description
-            if textCache[id] ~= signature then
+            if run.textCache[id] ~= signature then
                 BlzSetAbilityTooltip(abilityId, title, level - 1)
                 BlzSetAbilityExtendedTooltip(abilityId, description, level - 1)
-                textCache[id] = signature
+                run.textCache[id] = signature
             end
         end
-        local main, inventoryChanged = #build.trinkets > 0 and ReadMainSlots() or nil, false
-        for _, id in ipairs(build.trinkets) do
+        local main, inventoryChanged = #run.build.trinkets > 0 and ReadMainSlots() or nil, false
+        for _, id in ipairs(run.build.trinkets) do
             assert(trinkets[id] ~= nil, "Missing native trinket presentation: " .. id)
             local item, changed = EnsureTrinket(id, main)
             inventoryChanged = inventoryChanged or changed
@@ -268,20 +277,20 @@ do
         return inventoryChanged or talentsChanged
     end
     function SurvivorNativeLoadout.Init(unit, runBuild)
-        assert(hero == nil, "Clean native loadout before initialization")
-        hero, build = unit, runBuild
+        assert(run.hero == nil, "Clean native loadout before initialization")
+        run.hero, run.build = unit, runBuild
         for _, display in ipairs(statDisplays) do
-            assert(GetUnitAbilityLevel(hero, FourCC(display.code)) == 0, "Stat display ID is already in use: " .. display.code)
+            assert(GetUnitAbilityLevel(run.hero, FourCC(display.code)) == 0, "Stat display ID is already in use: " .. display.code)
         end
-        assert(UnitInventorySize(hero) >= SurvivorConfig.trinketSlots, "Trinkets need the classic hero inventory")
+        assert(UnitInventorySize(run.hero) >= SurvivorConfig.trinketSlots, "Trinkets need the classic hero inventory")
         -- ASde joins the existing ASpc equipment interface; no extra command slot
         -- or custom input surface. build/build.mjs limits its native stat list.
-        local details = FourCC("ASde")
-        originalInterfaceText = {BlzGetAbilityTooltip(FourCC("ASpc"), 0) or "",
-            BlzGetAbilityExtendedTooltip(FourCC("ASpc"), 0) or ""}
-        ownsStatDetails = GetUnitAbilityLevel(hero, details) == 0
-        if ownsStatDetails then assert(UnitAddAbility(hero, details), "Missing native stat details ASde") end
-        UnitMakeAbilityPermanent(hero, true, details)
+        local details = FourCC(codes.statDetails)
+        run.originalInterfaceText = {BlzGetAbilityTooltip(FourCC(codes.interface), 0) or "",
+            BlzGetAbilityExtendedTooltip(FourCC(codes.interface), 0) or ""}
+        run.ownsStatDetails = GetUnitAbilityLevel(run.hero, details) == 0
+        if run.ownsStatDetails then assert(UnitAddAbility(run.hero, details), "Missing native stat details " .. codes.statDetails) end
+        UnitMakeAbilityPermanent(run.hero, true, details)
         local talents = SurvivorConfig.talents
         for level = 1, #talents.tiers do
             BlzSetAbilityExtendedTooltip(FourCC(talents.controller), talents.controllerText, level - 1)
@@ -291,58 +300,49 @@ do
         for _, tier in ipairs(talents.tiers) do
             for _, entry in ipairs(tier) do BlzSetAbilityExtendedTooltip(FourCC(entry.id), entry.text, 0) end
         end
-        campaignTalentLevel = GetUnitAbilityLevel(hero, FourCC(talents.base))
-        if campaignTalentLevel > 0 then UnitRemoveAbility(hero, FourCC(talents.base)) end
-        ownsTalentController = GetUnitAbilityLevel(hero, FourCC(talents.controller)) == 0
-        if ownsTalentController then assert(UnitAddAbility(hero, FourCC(talents.controller)), "Missing native talent controller") end
-        UnitMakeAbilityPermanent(hero, true, FourCC(talents.controller))
+        run.campaignTalentLevel = GetUnitAbilityLevel(run.hero, FourCC(talents.base))
+        if run.campaignTalentLevel > 0 then UnitRemoveAbility(run.hero, FourCC(talents.base)) end
+        run.ownsTalentController = GetUnitAbilityLevel(run.hero, FourCC(talents.controller)) == 0
+        if run.ownsTalentController then assert(UnitAddAbility(run.hero, FourCC(talents.controller)), "Missing native talent controller") end
+        UnitMakeAbilityPermanent(run.hero, true, FourCC(talents.controller))
         SurvivorNativeLoadout.Refresh()
     end
     function SurvivorNativeLoadout.Cleanup()
-        -- Snapshot and detach ownership before any native call, so a failure
-        -- cannot leave hero set and block the next Init's cleanliness assertion.
-        local oldHero, oldItems, oldPoints, oldDisplays = hero, items, pointItems, ownedDisplays
-        local ownedController, ownedDetails, campaignLevel = ownsTalentController, ownsStatDetails, campaignTalentLevel
-        local previous = originalInterfaceText
-        hero, build = nil, nil
-        ownsStatDetails = false
-        ownedDisplays, displayValues = {}, {}
-        ownsTalentController, campaignTalentLevel = false, 0
-        deliveringTalent = false
-        talentEarned, talentGranted, talentSpent, refreshSerial, talentRetry = 0, 0, 0, 0, 0
-        talentChoices, pointItems = {}, {}
-        items, textCache = {}, {}
-        descriptions, titles, descriptionRevision = {}, {}, nil
-        originalInterfaceText = nil
+        -- Detach the whole run before any native call, so a failure cannot leave the
+        -- hero set and block the next Init's cleanliness assertion.
+        local old = run
+        run = NewRun()
         local errors = {}
         local function Attempt(label, action) RunSession.Attempt(errors, label, action) end
-        for item in pairs(oldPoints) do
+        for item in pairs(old.pointItems) do
             Attempt("talent point item", function() SurvivorUtil.RemoveItemIfPresent(item) end)
         end
-        for _, item in pairs(oldItems) do
+        for _, item in pairs(old.items) do
             Attempt("indicator item", function() SurvivorUtil.RemoveItemIfPresent(item) end)
         end
+        local oldHero = old.hero
         if SurvivorUtil.UnitExists(oldHero) then
             local talents = SurvivorConfig.talents
             local function Remove(code) Attempt("ability " .. code, function() UnitRemoveAbility(oldHero, FourCC(code)) end) end
-            if ownedController then Remove(talents.controller) end
+            if old.ownsTalentController then Remove(talents.controller) end
             for _, tier in ipairs(talents.tiers) do
                 for _, entry in ipairs(tier) do Remove(entry.id) end
             end
-            if campaignLevel > 0 then
+            if old.campaignTalentLevel > 0 then
                 Attempt("campaign talent", function()
                     UnitAddAbility(oldHero, FourCC(talents.base))
-                    SetUnitAbilityLevel(oldHero, FourCC(talents.base), campaignLevel)
+                    SetUnitAbilityLevel(oldHero, FourCC(talents.base), old.campaignTalentLevel)
                 end)
             end
-            if ownedDetails then Remove("ASde") end
-            for code in pairs(oldDisplays) do Remove(code) end
-            Remove("HsAE")
+            if old.ownsStatDetails then Remove(codes.statDetails) end
+            for code in pairs(old.ownedDisplays) do Remove(code) end
+            Remove(codes.escape)
             for _, code in pairs(weapons) do Remove(code) end
         end
+        local previous = old.originalInterfaceText
         if previous then
-            Attempt("interface title", function() BlzSetAbilityTooltip(FourCC("ASpc"), previous[1], 0) end)
-            Attempt("interface text", function() BlzSetAbilityExtendedTooltip(FourCC("ASpc"), previous[2], 0) end)
+            Attempt("interface title", function() BlzSetAbilityTooltip(FourCC(codes.interface), previous[1], 0) end)
+            Attempt("interface text", function() BlzSetAbilityExtendedTooltip(FourCC(codes.interface), previous[2], 0) end)
         end
         if #errors > 0 then error(table.concat(errors, "\n"), 0) end
     end

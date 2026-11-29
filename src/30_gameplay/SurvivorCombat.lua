@@ -38,7 +38,7 @@ do
             units = {}, objects = {}, hostileObjects = {}, candidatePool = {}, summonCounts = {}, damageTotals = {},
             -- Stage progress and pause state; weaponClocks[id] = cooldown time since the last cast.
             stage = 1, stageStarted = 0, enemyCount = 0, boss = nil, bossDefeated = false, eliteSerial = 0, weaponClocks = {},
-            frozen = false, inventoryFrozen = false, inventoryVitals = nil, warningUntil = 0, friendlyAlpha = 140,
+            frozen = false, inventoryFrozen = false, inventoryVitals = nil, warningUntil = 0, friendlyWarning = false,
             -- Breakable supplies and their dropped pickups.
             bonusCount = 0, nextBonusAt = 0, bonusItems = {},
             -- Time stop: until when enemies/bosses stay stopped and which units sit in it.
@@ -363,9 +363,10 @@ do
             zone.scheduledSteps = math.min(zone.lifeSteps, maximum)
             return zone.scheduledSteps * dt
         end
+        -- The weapon zone (hsZone) ages by subtraction and hands its expiry to the ember set.
         zone.life = zone.life - dt
         if zone.life <= 0 then
-            if zone.identifier == "hsZone" then Sets.ExpireEmber(zone) end
+            Sets.ExpireEmber(zone)
             ALICE_Kill(zone)
         end
         return dt
@@ -431,12 +432,13 @@ do
         if run.escapeUntil > 0 and now >= run.escapeUntil then Hero.ClearEscape() end
         checked = Status.Update(now, dt)
         Sets.Update()
-        local alpha = now < run.warningUntil and 70 or 140
-        if run.friendlyAlpha ~= alpha then
-            run.friendlyAlpha = alpha
+        -- Friendly effects switch to their warning alpha (ObjectStyle) while a warning is pending.
+        local warning = now < run.warningUntil
+        if run.friendlyWarning ~= warning then
+            run.friendlyWarning = warning
             for object in pairs(run.objects) do
                 if object.friendly and object.visual then
-                    local targetAlpha = FriendlyEffectAlpha(object, now < run.warningUntil)
+                    local targetAlpha = FriendlyEffectAlpha(object, warning)
                     if object.alpha ~= targetAlpha then
                         object.alpha = targetAlpha
                         BlzSetSpecialEffectAlpha(object.visual, targetAlpha)
@@ -556,15 +558,19 @@ do
         ALICE_RemoveIdentifier(u, "hsEnemy")
         RemoveUnit(u)
     end
-    function SurvivorCombat.IsClearing() return clearing end
-    function SurvivorCombat.ClearBattlefieldAsync(onComplete)
-        assert(RunSession.GetState() == "STAGE_CLEAR" and not clearing, "Clear only once while combat is paused")
-        assert(type(onComplete) == "function", "Missing battlefield completion callback")
+    -- Ends the stage's hero and time effects before its units and actors are removed.
+    local function EndStageEffects()
         CancelBattlefieldClear()
         Hero.ClearEscape()
         Supplies.ClearItems()
         ResetTimeStop()
         run.ward, run.wardUntil = 0, 0
+    end
+    function SurvivorCombat.IsClearing() return clearing end
+    function SurvivorCombat.ClearBattlefieldAsync(onComplete)
+        assert(RunSession.GetState() == "STAGE_CLEAR" and not clearing, "Clear only once while combat is paused")
+        assert(type(onComplete) == "function", "Missing battlefield completion callback")
+        EndStageEffects()
         local pending, head = {}, 1
         for u, record in pairs(run.units) do if record.enemy or record.bonus then pending[#pending + 1] = u end end
         local generation = clearGeneration
@@ -628,11 +634,7 @@ do
         end)
     end
     function SurvivorCombat.ClearBattlefield()
-        CancelBattlefieldClear()
-        Hero.ClearEscape()
-        Supplies.ClearItems()
-        ResetTimeStop()
-        run.ward, run.wardUntil = 0, 0
+        EndStageEffects()
         while next(run.objects) ~= nil do local object = next(run.objects); run.objects[object] = nil; ALICE_Kill(object) end
         for u, record in pairs(run.units) do
             if record.bonus then Supplies.Remove(u, record)
@@ -794,7 +796,7 @@ do
         Candidates = Candidates, AreaCandidates = AreaCandidates, ReleaseCandidates = ReleaseCandidates,
         ImpactPoint = ImpactPoint, FaceMissile = FaceMissile, ProcVisual = Weapons.ProcVisual, FallPayload = Weapons.FallPayload,
         CreateObject = CreateObject, DestroyObject = DestroyObject, TrackHostile = TrackHostile, ZoneLifetime = ZoneLifetime,
-        WarningStrip = WarningStrip, SegmentDistanceSquared = SegmentDistanceSquared, MoveEnemy = Enemies.Move,
+        WarningStrip = WarningStrip, SegmentDistanceSquared = SegmentDistanceSquared, MoveEnemy = Enemies.Move, SpawnEnemy = Enemies.Spawn,
         HeroYaw = HeroYaw, MeleeGuard = Sets.MeleeGuard, Outside = outside,
         TagSecondary = function() return run.tagSecondary end,
         Stage = function() return run.stage end, Boss = function() return run.boss end,

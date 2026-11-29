@@ -35,6 +35,30 @@ do
         return prop
     end
     local trailTint = {90, 95, 85}
+    -- Stock doodad families for the stage dressing, resolved through the player's graphics
+    -- mode. No imported model overrides.
+    local grave = [[Doodads\Cityscape\Props\CityGrave\CityGrave]]
+    local column = [[Doodads\Cityscape\Structures\City_ColumnSingle]]
+    local ice = [[Doodads\Northrend\Rocks\North_IceClaw\North_IceClaw]]
+    local rock = [[Doodads\Northrend\Rocks\North_Rocks\North_Rocks]]
+    local bone = [[Doodads\Northrend\Props\North_Bones\North_Bones]]
+    local broken = [[Doodads\Ashenvale\Structures\AshenBrokenColumn\AshenBrokenColumn]]
+    local rubble = [[Doodads\Ruins\Rocks\CliffRubble_Single\CliffRubble_Single]]
+    local ruinedColumn1 = column .. "1_Ruined\\City_ColumnSingle1_Ruined.mdl"
+    local ruinedColumn2 = column .. "2_Ruined\\City_ColumnSingle2_Ruined.mdl"
+    local routeTint = {100, 110, 100}
+    -- Stage dressing (SurvivorStage): every field the presentation reads per stage.
+    --   tint: scenery colour; pool: decoration models (the last one is a loose detail that
+    --     never decorates a wall unless solidLast); walls: blocked boxes around the clearing
+    --     {x1, y1, x2, y2} before arena scaling, the first one holding the landmark.
+    --   ground(x, y, patch, distance): background tile around the centre; border: a tile
+    --     band of that width along the painted edge.
+    --   path/verge: the connected route to each search point and its broken shoulder.
+    --   landmark: model/scale on the first wall, flank props on both sides (offset: a fixed
+    --     diagonal instead of 190 along the wall), extras beside it (alignWall turns them
+    --     with the wall), the forecourt tile and the low detail along the wall.
+    --   route: per search point footprints (angle), props (turn: angle per point index),
+    --     pointTile under the point, and the clue patch tiles (clue centre, clueEdge rim).
     SurvivorStageData.stages = {
         {
             name = "스트라솔름 폐허", mission = "무너진 외곽 묘지에서 스컬지 무리를 벗어난 발자국을 찾으세요.", landmark = "무너진 외곽 묘지 입구",
@@ -44,6 +68,23 @@ do
             color = {180, 220, 185}, warning = {255, 80, 40},
             melee = [[Units\Undead\Ghoul\Ghoul.mdl]], ranged = [[Units\Creeps\SkeletonArcher\SkeletonArcher.mdl]],
             boss = [[Units\Undead\Abomination\Abomination.mdl]],
+            dressing = {
+                tint = {175, 185, 150},
+                pool = {grave .. "0.mdl", grave .. "1.mdl", grave .. "3.mdl", broken .. "1.mdl", bone .. "2.mdl"},
+                walls = {{-900, -450, -700, -250}, {650, 250, 850, 450}, {-350, 850, -150, 1050}, {350, -1050, 550, -850}},
+                ground = function(x, y, patch, distance)
+                    if distance < 340 then return "Ldrt" end
+                    if math.abs(distance - 440) < 65 then return patch > 0.6 and "Lrok" or "Ldro" end
+                    return patch > 0.15 and "Lgrd" or patch < -1.1 and "Lrok" or "Ldro"
+                end,
+                path = "Ldrt", verge = "Ldro",
+                landmark = {model = grave .. "0.mdl", scale = 0.85, flank = {model = broken .. "0.mdl", offset = {55, 35}},
+                    forecourt = "Ldro", detail = bone .. "2.mdl"},
+                route = {footprints = {angle = 0.65, tint = routeTint},
+                    props = {{model = bone .. "2.mdl", x = 105, y = 80, scale = 0.20, turn = 0.65},
+                        {model = bone .. "3.mdl", x = -135, y = 50, scale = 0.14, turn = 0.9}},
+                    clue = "Ldro", clueEdge = "Lrok"},
+            },
             expedition = {name = "묘비 뒤의 발자국", action = "발자국 {countWord} 곳을 차례로 통과",
                 beats = {"여기선 걸음이 느려졌어.", "이쪽이네. 여기서 무리와 떨어졌어.", "묘비를 돌아갔네. 다른 놈들은 그냥 밟고 지나갔는데."},
                 advantage = "{boss}의 첫 폭발 예고 +{blastDelay}초", insight = "터지겠어. 뒤로 빠져!",
@@ -88,6 +129,30 @@ do
             color = {255, 165, 100}, warning = {70, 230, 255},
             melee = [[Units\Undead\Ghoul\Ghoul.mdl]], ranged = [[Units\Undead\SkeletonMage\SkeletonMage.mdl]],
             boss = [[Units\Undead\Abomination\Abomination.mdl]], burningBoss = true,
+            dressing = {
+                tint = {125, 100, 90},
+                pool = {rock .. "1.mdl", rock .. "4.mdl", rubble .. "0.mdl", rubble .. "2.mdl", bone .. "4.mdl"},
+                walls = {{-1000, 350, -350, 510}, {350, 350, 1000, 510}, {-1000, -510, -350, -350}, {350, -510, 1000, -350}},
+                -- Burnt road in Lordaeron, with isolated hot debris rather than a lava biome.
+                ground = function(x, y, patch)
+                    local edge = math.abs(y - math.sin(x / 550) * 80)
+                    local detour = math.abs(y - 950 - math.sin(x / 700) * 90) < 190
+                    if edge < 185 or detour then return "Ddrt" end
+                    if edge < 315 then return "Ldrt" end
+                    if math.abs(math.abs(x) - 780) < 160 and math.abs(math.abs(y) - 430) < 120 then return "Dlvc" end
+                    return patch > -0.15 and "Ddkr" or patch < -1.15 and "Ldrt" or "Ddrt"
+                end,
+                path = "Ddrt", verge = "Ldrt",
+                landmark = {model = models.transport, scale = 0.65, flank = {model = broken .. "0.mdl"},
+                    extras = {{model = models.crater, x = 80, y = 0, scale = 0.30},
+                        {model = models.supply, x = -40, y = -70, scale = 0.45, angle = 0, tint = {125, 145, 105}},
+                        {model = models.rubble, x = 90, y = 40, scale = 0.40}},
+                    forecourt = "Ddrt", detail = rubble .. "0.mdl"},
+                route = {footprints = {angle = 0, tint = routeTint},
+                    props = {{model = rubble .. "0.mdl", x = 115, y = 100, scale = 0.18, turn = 0.75},
+                        {model = rubble .. "2.mdl", x = -150, y = 70, scale = 0.14, turn = 1.1, tint = {95, 85, 80}}},
+                    clue = "Ldrt", clueEdge = "Ddkr"},
+            },
             expedition = {name = "재 속의 우회로", action = "불길 바깥의 표식 {countWord} 곳을 통과",
                 beats = {"이쪽은 식었어.", "가까운 길엔 아직 불이 남았네.", "좀 돌아가도 발자국은 이어져.", "불길 없는 길은 여기뿐이네."},
                 advantage = "도살자의 첫 돌진 잔불 제거", insight = "불길 밖으로! 아까 본 길로 빠지자.",
@@ -138,6 +203,27 @@ do
             color = {145, 200, 255}, warning = {255, 80, 30},
             melee = [[Units\Creeps\Revenant\Revenant.mdl]], ranged = [[Units\Undead\Necromancer\Necromancer.mdl]],
             boss = [[Units\Creeps\Revenant\Revenant.mdl]],
+            dressing = {
+                -- Ice claws describe a solid wall too.
+                tint = {190, 215, 245}, solidLast = true,
+                pool = {ice .. "0.mdl", ice .. "3.mdl", rock .. "2.mdl", ruinedColumn2, ice .. "7.mdl"},
+                walls = {{-1000, 500, -350, 660}, {350, 500, 1000, 660}, {-660, -1000, -500, -350}, {500, -1000, 660, -350}},
+                -- Snow remains continuous across the playable district and its visible border.
+                ground = function(x, y, patch, distance)
+                    local frozenChannel = math.abs(x - math.sin(y / 760) * 390) < 160
+                    return (frozenChannel or (distance > 400 and patch > 1.2)) and "Nice"
+                        or patch < -0.45 and "Nsnr" or "Nsnw"
+                end,
+                -- Frosted rock forms a natural snowy border rather than revealing bare dirt.
+                border = {tile = "Nsnr", width = 512},
+                path = "Nice", verge = "Nsnr",
+                landmark = {model = models.gate, scale = 0.65, flank = {model = ice .. "0.mdl"},
+                    forecourt = "Nice", detail = ice .. "3.mdl"},
+                route = {props = {{model = ice .. "0.mdl", x = 155, y = 110, scale = 0.24, angle = 0.8},
+                        {model = models.footprint, x = 50, y = 30, scale = 0.25, angle = 0.7, tint = {135, 170, 200}},
+                        {model = ice .. "3.mdl", x = -135, y = 80, scale = 0.18, angle = 2.4}},
+                    clue = "Nice", clueEdge = "Nsnr"},
+            },
             expedition = {name = "얼어붙은 빗장", action = "주변에서 누적 {seconds}초 조사 · 근처 적 처치 시 가속",
                 beats = {"문 안쪽으로 피할 수 있겠어. 기억해 둬야겠네."},
                 advantage = "파수꾼의 첫 냉기 파동 안전 각도 {gapScale}배", insight = "냉기가 온다. 아까 그 문 쪽으로!",
@@ -187,6 +273,26 @@ do
             melee = [[Units\Undead\Skeleton\Skeleton.mdl]], ranged = [[Units\Creeps\SkeletonArcher\SkeletonArcher.mdl]],
             flying = [[Units\Undead\Banshee\Banshee.mdl]],
             boss = [[Units\Creeps\RevenantOfTheWaves\RevenantOfTheWaves.mdl]],
+            dressing = {
+                tint = {155, 165, 185},
+                pool = {ruinedColumn1, ruinedColumn2, rubble .. "1.mdl", broken .. "0.mdl", bone .. "3.mdl"},
+                walls = {{-1100, 450, -450, 610}, {450, -610, 1100, -450}, {-610, -1100, -450, -450}, {450, 450, 610, 1100}},
+                ground = function(x, y, patch, distance)
+                    local street = math.abs(x - math.sin(y / 900) * 60) < 230 or math.abs(y + 180) < 160
+                    if distance < 320 then return patch > 1.0 and "Yrtl" or "Ybtl" end
+                    if street then return patch < -1.15 and "Ldrt" or patch > 0.2 and "Yrtl" or "Ybtl" end
+                    return patch > 0.65 and "Lrok" or patch < -0.15 and "Ldrt" or "Yrtl"
+                end,
+                path = "Yrtl", verge = "Ybtl",
+                -- The order itself belongs to the courier. The cart holds unexamined checkpoint supplies.
+                landmark = {model = ruinedColumn1, scale = 0.65, flank = {model = broken .. "0.mdl"},
+                    extras = {{model = models.transport, x = 70, y = 30, scale = 0.40, angle = 0.35}},
+                    forecourt = "Yrtl", detail = rubble .. "1.mdl"},
+                -- A worn street and low debris outline the courier's connected patrol route.
+                route = {props = {{model = rubble .. "1.mdl", x = 130, y = 90, scale = 0.20, turn = 1},
+                        {model = rubble .. "2.mdl", x = -150, y = 65, scale = 0.15, turn = 0.8}},
+                    pointTile = "Yrtl", clue = "Ybtl", clueEdge = "Ldrt"},
+            },
             expedition = {name = "수색대의 전령", action = "이동하는 전령을 추격해 처치",
                 beats = {"지원 요청이었네. 이젠 전해질 일 없겠어."},
                 advantage = "{boss}의 첫 지원병 호출 차단", insight = "헛수고야. 그 전령은 돌아오지 않아.",
@@ -242,6 +348,27 @@ do
             melee = [[Units\Undead\Skeleton\Skeleton.mdl]], ranged = [[Units\Undead\Necromancer\Necromancer.mdl]],
             flying = [[Units\Undead\Banshee\Banshee.mdl]],
             boss = [[Units\Undead\HeroLich\HeroLich.mdl]],
+            dressing = {
+                tint = {160, 145, 175},
+                pool = {broken .. "0.mdl", broken .. "1.mdl", rubble .. "2.mdl",
+                    [[Doodads\Ashenvale\Props\AshenBrokenObilisk\AshenBrokenObilisk0.mdl]], bone .. "1.mdl"},
+                walls = {{-1200, -500, -1040, 200}, {1040, -200, 1200, 500}, {-500, 1040, 200, 1200}, {-200, -1200, 500, -1040}},
+                ground = function(x, y, patch, distance)
+                    if distance < 330 then return "Xbtl" end
+                    if math.abs(distance - 510) < 75 or math.abs(distance - 980) < 100 then
+                        return patch < -0.7 and "Lrok" or "Xbtl"
+                    end
+                    return patch > 1.25 and distance > 1100 and "Dlvc" or patch < -0.45 and "Lrok" or "Ddkr"
+                end,
+                path = "Xbtl", verge = "Lrok",
+                landmark = {model = models.gate, scale = 0.65, flank = {model = broken .. "0.mdl"},
+                    extras = {{model = models.transport, x = 20, y = 60, scale = 0.45, alignWall = true}},
+                    forecourt = "Xbtl", detail = bone .. "1.mdl"},
+                route = {footprints = {angle = 0.65, tint = routeTint},
+                    props = {{model = bone .. "1.mdl", x = 115, y = 85, scale = 0.20, turn = 1},
+                        {model = rubble .. "2.mdl", x = -140, y = 60, scale = 0.16, turn = 1.25}},
+                    pointTile = "Xbtl", clue = "Xbtl", clueEdge = "Lrok"},
+            },
             expedition = {name = "끊어진 사슬", action = "봉인 {countWord} 곳에서 각각 누적 {seconds}초 해제",
                 beats = {"하나 풀렸어. 아직 사슬이 팽팽하네.", "이것도 같은 사슬이네.", "가운데가 느슨해졌어. 저쪽으로 빠질 수 있겠네."},
                 advantage = "감시자의 첫 사슬 봉쇄에서 중앙 줄 제거", insight = "가운데로! 풀어 둔 사슬 쪽이야.",
@@ -253,6 +380,20 @@ do
                     riskLine = "감시자들이 눈치챘군. 조금만 버티면 돼."}},
             story = {
                 clue = "하수구 봉쇄 너머에서 쓰러진 언데드를 발견했다. 지하 묘실로 옮겼지만, 이름은 아직 알지 못한다.",
+                -- The run's closing scene. findingPages replace a page once this stage's search
+                -- was completed: clearing the outer seals opened the cart's way through the chains.
+                ending = {
+                    title = "돌아갈 길",
+                    pages = {
+                        Page("안야", "여기 있어. 경비대 휘장을 달았고… 손엔 아직 열쇠 꾸러미를 쥐고 있어."),
+                        Page("퓨트리스", "수도 경비대였군. 그래서 하수구 길을 알았어. 집에 닿자 버티던 힘이 끊겼나 보군. 반응은 있지만, 언제 깨어날진 모르겠네."),
+                        Page("안야", "스트라솔름에서 여기까지 혼자 돌아온 거야. 이름은 깨어나면 물어보자."),
+                        Page("퓨트리스", "수레는 준비됐네. 자, 반대쪽을 잡게."),
+                        Page("수색 기록", "두 사람은 그를 하수구 아래 로데론 지하 묘실로 옮겼다.\n이름을 묻는 일은 그가 눈을 뜬 뒤로 미뤘다."),
+                    },
+                    findingPages = {[4] = Page("퓨트리스", "사슬을 풀어 둔 덕에 수레가 지나갈 길은 트였네. 자, 반대쪽을 잡게.")},
+                    summary = "안야와 퓨트리스는 하수구에서 쓰러진 언데드를 로데론 지하 묘실로 옮겼다.\n그가 깨어나면 이름을 묻기로 했다.",
+                },
                 arrival = {
                     pages = {
                         Page("안야", "물소리뿐이야. 발자국은 저 사슬 너머로 이어져."),
@@ -266,6 +407,17 @@ do
                 },
             },
         },
+    }
+    -- The run's opening scene before the first stage (SurvivorStory.ShowBriefing).
+    SurvivorStageData.briefing = {
+        title = "수색을 시작하며",
+        pages = {
+            Page("퓨트리스", "스트라솔름 폐허에서 스컬지 무리를 벗어난 언데드가 있다더군. 여왕님께서 데려오라 하셨네."),
+            Page("안야", "내가 길을 열게. 넌 흔적을 살피면서 따라와."),
+            Page("퓨트리스", "리치왕의 목소리를 떨쳐 냈다면 꽤 흥미롭겠군. 연구소에서 살펴볼 만하겠어."),
+            Page("안야", "연구 얘긴 만나고 나서 해. 무슨 일이 있었는지부터 들어 보자."),
+        },
+        summary = "어둠의 여왕의 명으로 안야와 퓨트리스가 스트라솔름 폐허로 수색에 나섰다. 안야는 앞서 길을 열고, 퓨트리스는 흔적을 살피기로 했다.\n안야는 찾아낸 언데드에게 먼저 말을 걸어 볼 생각이었다.\n목격된 언데드는 무리와 떨어져 서쪽으로 움직이고 있었다.",
     }
     -- Rule values a stage's text may name. countWord reads the search count as a Korean
     -- counting word (세 곳); durations read as minutes (2분); other numbers drop trailing zeros.
@@ -302,5 +454,11 @@ do
         assert(index == 1 or stage.story.arrival, "Stages after the first open with an arrival scene")
         assert(index == SurvivorConfig.stages or stage.story.interlude and stage.story.nextGoal,
             "Stages before the last close with an interlude and the next goal")
+        assert((index == SurvivorConfig.stages) == (stage.story.ending ~= nil), "Only the last stage closes with the ending")
+        local dressing = assert(stage.dressing, "Missing dressing for " .. label)
+        assert(dressing.tint and #dressing.pool > 1 and #dressing.walls > 0 and type(dressing.ground) == "function"
+            and dressing.path and dressing.verge and dressing.landmark and dressing.landmark.model
+            and dressing.landmark.flank and dressing.landmark.forecourt and dressing.landmark.detail
+            and dressing.route and dressing.route.clue and dressing.route.clueEdge, "Incomplete dressing for " .. label)
     end
 end
