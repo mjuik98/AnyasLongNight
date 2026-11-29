@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import {root} from '../build.mjs';
+import {root} from '../lib/project.mjs';
 import {augments, combat, config, metrics, story, suite, uiModules} from './harness.mjs';
 import {presentationMocks, timeStopFilterMocks} from './mocks.mjs';
 suite('time-stop world filter fades subtly, reverses without flashes and cancels stale timers without changing UI',

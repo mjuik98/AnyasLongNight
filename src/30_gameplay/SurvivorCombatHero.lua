@@ -7,6 +7,7 @@ do
     local Alive = SurvivorUtil.UnitLive
     local Height = SurvivorUtil.TerrainZ
     local CleanupCall = RunSession.Attempt
+    local texts = SurvivorConfig.survivalTexts
     local Enemy, UnitTimeStopped, CreateObject, ZoneLifetime, HeroYaw, MeleeGuard, Outside
     function SurvivorCombatHero.Bind(combat)
         Enemy, UnitTimeStopped = combat.Enemy, combat.UnitTimeStopped
@@ -21,6 +22,11 @@ do
             ward = 0, wardUntil = 0, damageContext = nil, recentDamage = {}, stageEscapeUses = {}}
     end
     function SurvivorCombatHero.Attach(state) run = state end
+    -- A stage recharges the shadow escape and clears the hit log; the ward and escape counts carry over.
+    function SurvivorCombatHero.BeginStage()
+        run.survival.escapeReady = true
+        run.survival.recentDamage = {}
+    end
 
     -- Enemy hazards name the damage they deal; the damage event reads it for the log.
     function SurvivorCombatHero.HurtHero(source, amount, name, hint)
@@ -40,20 +46,20 @@ do
         SetWidgetLife(run.hero, before + heal)
         run.survival.ward = maximum * config.fraction - heal
         run.survival.wardUntil = run.survival.ward > 0 and RunSession.GetElapsed() + config.wardDuration or 0
-        return string.format("생명력 %.0f 회복", heal)
-            .. (run.survival.ward > 0 and string.format(" / 초과분 보호막 %.0f (%d초)", run.survival.ward, config.wardDuration) or "")
+        return string.format(texts.recovery, heal)
+            .. (run.survival.ward > 0 and string.format(texts.ward, run.survival.ward, config.wardDuration) or "")
     end
     function SurvivorCombatHero.StageEscapeUses(index) return run.survival.stageEscapeUses[index] or 0 end
     function SurvivorCombatHero.DamageHistory()
         local lines, now = {}, RunSession.GetElapsed()
         for _, entry in ipairs(run.survival.recentDamage) do
             if now - entry.time <= SurvivorConfig.damageHistory.window then
-                lines[#lines + 1] = string.format("%.1f초 전 · %s · %s", now - entry.time, entry.name,
-                    entry.escaped and "그림자 탈출" or string.format("피해 %.0f", entry.damage))
+                lines[#lines + 1] = string.format(texts.history, now - entry.time, entry.name,
+                    entry.escaped and texts.escaped or string.format(texts.damage, entry.damage))
             end
         end
         local last = run.survival.recentDamage[#run.survival.recentDamage]
-        return table.concat(lines, "\n"), last and last.hint or "위험 표식 바깥으로 이동하고 장비·성장 구성을 점검하세요."
+        return table.concat(lines, "\n"), last and last.hint or texts.hint
     end
     function SurvivorCombatHero.EscapeStatus()
         return run.survival.escapeReady, math.max(0, run.survival.escapeUntil - RunSession.GetElapsed()), run.survival.escapeUses
@@ -143,8 +149,7 @@ do
         -- The escape is already applied; its cue, notice and line are presentation only.
         SurvivorUtil.Present("escape cue", Outside.Cue, "escape")
         SurvivorUtil.Present("escape alert", Outside.Alert, 6,
-            "|cffbbaaff그림자 탈출 · " .. (moved and "순간 이동" or "제자리 보호")
-            .. string.format("|r\n생명력 최소 %d%% · %g초 무적\n다음 스테이지에서 재충전",
+            string.format(texts.escape, moved and texts.escapeMoved or texts.escapeHeld,
                 math.floor(SurvivorConfig.escapeLifeFloor * 100 + 0.5), SurvivorConfig.escapeDuration), 50, "escape")
         -- The playing hero speaks its own escape line for this stage (SurvivorConfig.heroes[id].lines).
         local _, profile = SurvivorUtil.HeroOf(hero)
@@ -163,11 +168,11 @@ do
             local absorbed = math.min(run.survival.ward, damage)
             run.survival.ward, damage = run.survival.ward - absorbed, damage - absorbed
         end
-        local sourceName = source ~= hero and SurvivorUtil.UnitExists(source) and GetUnitName(source) or "환경"
-        local context = run.survival.damageContext
+        local sourceName = source ~= hero and SurvivorUtil.UnitExists(source) and GetUnitName(source) or texts.environment
+        local context = run.survival.damageContext or texts.melee
         local entry = {time = now, damage = math.min(damage, GetWidgetLife(hero)),
-            name = sourceName .. " / " .. (context and context.name or "일반 공격"),
-            hint = context and context.hint or "근접 적에게 포위되지 않도록 넓은 쪽으로 이동하세요."}
+            name = string.format(texts.source, sourceName, context.name or texts.melee.name),
+            hint = context.hint or texts.melee.hint}
         if run.survival.escapeReady and damage >= GetWidgetLife(hero) - 0.405 then Escape(source, now, entry)
         else BlzSetEventDamage(damage) end
         if damage > 0 then

@@ -17,6 +17,38 @@ SurvivorStageData = {
         transport = [[Doodads\LordaeronSummer\Props\HayCart\HayCart.mdl]],
         supply = [[Objects\InventoryItems\PotionGreen\PotionGreen.mdl]],
     },
+    -- Wording shared by every stage. %-codes are string.format slots the module fills at run
+    -- time; {riskSeconds} is the risk challenge's duration, filled at load.
+    texts = {
+        -- SurvivorExpedition: journal, markers, notices and the status panel.
+        expedition = {
+            risk = {none = "미참여", active = "도전 중", survived = "생존 성공 · 장비 회수",
+                interrupted = "중단 · 보상 없음", claimed = "성공 · %s"},
+            penalty = "적 피해 +%d%%%s출현량 +%d%%",
+            offer = "%s\n{riskSeconds}초 생존: %s 장비 택 1\n%s\n장소를 벗어나도 도전은 유지됩니다.",
+            journal = {finding = "추가 단서: %s", noFinding = "추가 수색: 미확인",
+                advantage = "\n공략 정보: %s · %s", used = "활용", held = "확보", risk = "\n봉인 조사: %s"},
+            directions = {east = "동쪽", west = "서쪽", north = "북쪽", south = "남쪽"},
+            searchMarker = "수색 · %s", searchStepMarker = "수색 · %s %d/%d", riskMarker = "위험 · %s (접근 후 수락)",
+            recordSpeaker = "수색 기록",
+            searchDone = "|cff70e6cc수색 완료 · 리롤 보충|r\n%s", searchDeadline = "|cff70e6cc수색 종료까지 %d초|r",
+            status = {search = "|cff70e6cc선택 수색: %s|r · %s", searchEnds = "보스 등장 시 수색 종료 · |cffffcc00남은 %d초|r",
+                hold = " (%.1f/%.0f초)", points = " (%d/%d)", risk = "|cffeb82f5위험: %s|r · %s",
+                riskAccept = "접근 후 ‘조사 수락’ · 종료 %d초 · %s 장비", riskPenalty = "수락 후 {riskSeconds}초: %s",
+                riskKeeps = "장소를 벗어나도 도전은 유지됩니다.", riskActive = "|cffeb82f5봉인 경보 %d초|r · %s"},
+            -- The risk reward's gear choice (AnyasLongNight ExpeditionReward).
+            rewardSource = "봉인 조사 보상", rewardTitle = "봉인 경보 해제 · %s 장비 하나 선택",
+            searchColor = {90, 230, 200}, riskColor = {235, 130, 245},
+        },
+        -- SurvivorStory: journal pages, the summary page and the conversation buttons.
+        story = {
+            nextGoal = "\n다음 목표: %s", currentGoal = "\n이번 목표: %s", noRoute = "주요 경로: 아직 확보하지 못함",
+            summarySpeaker = "수색 기록", summaryTitle = "%s · 요약", replyLine = "\n%s: %s",
+            finish = {prepare = "수색 준비", reward = "보상 선택", result = "결과 보기"},
+        },
+        -- AnyasLongNight: the notice when a later stage begins and the hero is healed.
+        stageHealed = "%s · 생명력 회복",
+    },
 }
 do
     local models = SurvivorStageData.models
@@ -530,6 +562,11 @@ do
     end
     local function Fill(text, values, label)
         return (text:gsub("{(%w+)}", function(key) return assert(values[key], "Missing " .. key .. " for " .. label) end))
+    end
+    do
+        local expedition, values = SurvivorStageData.texts.expedition, {riskSeconds = Number(SurvivorConfig.riskChallenge.duration)}
+        expedition.offer = Fill(expedition.offer, values, "expedition texts")
+        expedition.status.riskPenalty = Fill(expedition.status.riskPenalty, values, "expedition texts")
     end
     -- Search modes whose every point speaks one beat; a courier or a study point speaks one.
     local pointModes = {trail = true, route = true, seals = true}

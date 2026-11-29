@@ -7,11 +7,13 @@ do
     for index, stage in ipairs(SurvivorStageData.stages) do
         chapters[index], searches[index] = stage.expedition, SurvivorConfig.encounters[index].search
     end
+    -- Shared wording (SurvivorStageData.texts.expedition) and the risk rule it states.
+    local texts, challenge = SurvivorStageData.texts.expedition, SurvivorConfig.riskChallenge
+    local searchColor, riskColor = texts.searchColor, texts.riskColor
     -- Risk challenge text, e.g. "적 피해 +25% · 출현량 +35%" (SurvivorConfig.riskChallenge).
     local function RiskPenalty(separator)
-        local challenge = SurvivorConfig.riskChallenge
         local function Percent(multiplier) return math.floor((multiplier - 1) * 100 + 0.5) end
-        return string.format("적 피해 +%d%%%s출현량 +%d%%", Percent(challenge.enemyDamage), separator, Percent(challenge.spawnRate))
+        return string.format(texts.penalty, Percent(challenge.enemyDamage), separator, Percent(challenge.spawnRate))
     end
     -- combat is the run owner's port {grantRecovery, spawnCourier, releaseCourier};
     -- this module never reaches into SurvivorCombat, which already queries it.
@@ -42,7 +44,8 @@ do
         if point.effect then DestroyEffect(point.effect); point.effect = nil end
         if point.tag then DestroyTextTag(point.tag); point.tag = nil end
     end
-    local function Marker(point, text, red, green, blue)
+    local function Marker(point, text, color)
+        local red, green, blue = color[1], color[2], color[3]
         point.effect = point.courier and AddSpecialEffectTarget([[Abilities\Spells\Other\TalkToMe\TalkToMe.mdl]], point.courier, "overhead")
             or AddSpecialEffect([[Abilities\Spells\Other\GeneralAuraTarget\GeneralAuraTarget.mdl]], point.x, point.y)
         BlzSetSpecialEffectScale(point.effect, 1.5)
@@ -78,32 +81,33 @@ do
     end
     local function Locate(point)
         local dx, dy = point.x - GetUnitX(run.hero), point.y - GetUnitY(run.hero)
-        local direction = math.abs(dx) > math.abs(dy) and (dx > 0 and "동쪽" or "서쪽") or (dy > 0 and "북쪽" or "남쪽")
+        local direction = math.abs(dx) > math.abs(dy) and (dx > 0 and texts.directions.east or texts.directions.west)
+            or (dy > 0 and texts.directions.north or texts.directions.south)
         return direction .. " " .. math.floor(math.sqrt(dx * dx + dy * dy))
     end
     function SurvivorExpedition.RiskActive() return run.risk ~= nil and run.risk.state == "active" end
     function SurvivorExpedition.HasRiskNotice() return run.risk ~= nil and (run.risk.state == "offered" or run.risk.state == "active") end
     local function RiskWindow()
-        -- Keep a full 30-second challenge before the boss, with time to accept it.
-        local closes = math.min(180, SurvivorConfig.StageTiming(run.stage).bossStart - 30)
-        return math.min(95, closes - 60), closes
+        -- Keep a full challenge before the boss, with time to accept it.
+        local closes = math.min(challenge.latestClose, SurvivorConfig.StageTiming(run.stage).bossStart - challenge.duration)
+        return math.min(challenge.opensBy, closes - challenge.acceptWindow), closes
     end
     function SurvivorExpedition.RiskOffer()
         if not SurvivorUtil.UnitLive(run.hero) or not RunSession.IsRunning()
             or not run.risk or run.risk.state ~= "offered" then return nil end
         local age = RunSession.GetElapsed() - run.started
         local opens, closes = RiskWindow()
-        if age < opens or age >= closes or not Near(run.hero, run.risk, 140) then return nil end
+        if age < opens or age >= closes or not Near(run.hero, run.risk, challenge.acceptRadius) then return nil end
         local chapter = chapters[run.stage]
         local reward = SurvivorConfig.encounters[run.stage].riskReward.label
-        return {name = chapter.relic, remaining = math.ceil(closes - age), seconds = 30,
-            text = chapter.relic .. "\n30초 생존: " .. reward .. " 장비 택 1\n" .. RiskPenalty(" · ") .. "\n장소를 벗어나도 도전은 유지됩니다."}
+        return {name = chapter.relic, remaining = math.ceil(closes - age), seconds = challenge.duration,
+            text = string.format(texts.offer, chapter.relic, reward, RiskPenalty(" · "))}
     end
     function SurvivorExpedition.AcceptRisk()
         if not SurvivorExpedition.RiskOffer() then return false end
         -- Recheck live offer, position and run state when the explicit action arrives.
-        run.risk.state, run.risk.untilTime = "active", RunSession.GetElapsed() + 30
-        run.records[run.stage].risk = "도전 중"
+        run.risk.state, run.risk.untilTime = "active", RunSession.GetElapsed() + challenge.duration
+        run.records[run.stage].risk = texts.risk.active
         RemoveMarker(run.risk)
         Speak(chapters[run.stage], "riskLine")
         return true
@@ -126,21 +130,22 @@ do
         return true
     end
     function SurvivorExpedition.RecordReward(id)
-        if run.records[run.stage] then run.records[run.stage].risk = "성공 · " .. SurvivorEquipment.Name(id) end
+        if run.records[run.stage] then run.records[run.stage].risk = string.format(texts.risk.claimed, SurvivorEquipment.Name(id)) end
     end
     function SurvivorExpedition.Journal(index)
         local record = run.records[index]
         if not record then return "" end
-        return (record.finding and "추가 단서: " .. record.finding or "추가 수색: 미확인")
-            .. (record.finding and ("\n공략 정보: " .. chapters[index].advantage .. (record.used and " · 활용" or " · 확보")) or "")
-            .. "\n봉인 조사: " .. (record.risk or "미참여")
+        local journal = texts.journal
+        return (record.finding and string.format(journal.finding, record.finding) or journal.noFinding)
+            .. (record.finding and string.format(journal.advantage, chapters[index].advantage, record.used and journal.used or journal.held) or "")
+            .. string.format(journal.risk, record.risk or texts.risk.none)
     end
     function SurvivorExpedition.BeginStage(unit, index, elapsed, callback, combatPort)
         -- EndStage leaves a run with only the journal, so every stage field starts fresh.
         SurvivorExpedition.EndStage()
         assert(type(combatPort) == "table", "Expedition needs the combat port")
         run.hero, run.stage, run.started, run.rewardCallback, run.combat = unit, index, elapsed, callback, combatPort
-        run.records[run.stage] = {risk = "미참여"}
+        run.records[run.stage] = {risk = texts.risk.none}
         local points = SurvivorStage.SearchPoints(run.stage)
         run.objective = #points == searches[run.stage].count and {points = points, index = 1, x = points[1].x, y = points[1].y} or nil
         run.risk = Place(math.pi * 1.25 + (run.stage - 1) * math.pi / 2)
@@ -155,7 +160,7 @@ do
         local healthReward = run.combat.grantRecovery()
         run.rewardCallback("search")
         SurvivorUtil.Present("clue cue", outside.Cue, "clue")
-        Say("|cff70e6cc수색 완료 · 리롤 보충|r\n" .. healthReward)
+        Say(string.format(texts.searchDone, healthReward))
         Speak(chapter, "reply")
     end
     local function AdvanceSearch()
@@ -166,8 +171,8 @@ do
         run.objective.index, run.objective.progress = run.objective.index + 1, 0
         local point = run.objective.points[run.objective.index]
         run.objective.x, run.objective.y = point.x, point.y
-        Marker(run.objective, "수색 · " .. chapter.name .. " " .. run.objective.index .. "/" .. #run.objective.points, 90, 230, 200)
-        PingMinimapEx(point.x, point.y, 4, 90, 230, 200, false)
+        Marker(run.objective, string.format(texts.searchStepMarker, chapter.name, run.objective.index, #run.objective.points), searchColor)
+        PingMinimapEx(point.x, point.y, 4, searchColor[1], searchColor[2], searchColor[3], false)
     end
     function SurvivorExpedition.OnKill(dead, isBoss)
         if isBoss or not run.hero or not run.objective or run.objective.state ~= "search" then return end
@@ -200,15 +205,15 @@ do
             end
             if search.mode ~= "courier" or run.objective.courier then
                 run.objective.state = "search"
-                Marker(run.objective, "수색 · " .. chapter.name, 90, 230, 200)
-                PingMinimapEx(run.objective.x, run.objective.y, 4, 90, 230, 200, false)
+                Marker(run.objective, string.format(texts.searchMarker, chapter.name), searchColor)
+                PingMinimapEx(run.objective.x, run.objective.y, 4, searchColor[1], searchColor[2], searchColor[3], false)
             end
         end
         if run.objective and run.objective.state == "search" then
             local remaining = SurvivorExpedition.SearchRemaining()
             if remaining <= 30 and not run.objective.deadlineWarned then
                 run.objective.deadlineWarned = true
-                Say(string.format("|cff70e6cc수색 종료까지 %d초|r", math.ceil(remaining)))
+                Say(string.format(texts.searchDeadline, math.ceil(remaining)))
             end
             if search.mode == "courier" and run.objective.courier then
                 run.objective.x, run.objective.y = GetUnitX(run.objective.courier), GetUnitY(run.objective.courier)
@@ -221,41 +226,42 @@ do
         local riskOpens, riskCloses = RiskWindow()
         if run.risk and run.risk.state == "waiting" and age >= riskOpens then
             run.risk.state = "offered"
-            Marker(run.risk, "위험 · " .. chapter.relic .. " (접근 후 수락)", 235, 130, 245)
-            PingMinimapEx(run.risk.x, run.risk.y, 4, 235, 130, 245, false)
-            SurvivorUtil.Present("risk line", outside.Say, "수색 기록", chapter.temptation)
+            Marker(run.risk, string.format(texts.riskMarker, chapter.relic), riskColor)
+            PingMinimapEx(run.risk.x, run.risk.y, 4, riskColor[1], riskColor[2], riskColor[3], false)
+            SurvivorUtil.Present("risk line", outside.Say, texts.recordSpeaker, chapter.temptation)
         end
         if run.risk and run.risk.state == "offered" then
             if age >= riskCloses then run.risk.state = "closed"; RemoveMarker(run.risk) end
         elseif run.risk and run.risk.state == "active" and elapsed >= run.risk.untilTime then
             run.risk.state = "complete" -- Consume before a modal callback; no duplicate rewards.
-            run.records[run.stage].risk = "생존 성공 · 장비 회수"
+            run.records[run.stage].risk = texts.risk.survived
             Speak(nil, "riskDone")
             run.rewardCallback("risk")
         end
         if run.pulse >= 15 then
             run.pulse = 0
             local point = run.objective and run.objective.state == "search" and run.objective or run.risk and run.risk.state == "offered" and run.risk
-            if point then PingMinimapEx(point.x, point.y, 2, point == run.objective and 90 or 235, 180, 220, false) end
+            if point then PingMinimapEx(point.x, point.y, 2, point == run.objective and searchColor[1] or riskColor[1], 180, 220, false) end
         end
     end
     function SurvivorExpedition.Status(riskOnly)
         if not run.hero then return "" end
-        local chapter, search, lines = chapters[run.stage], searches[run.stage], {}
+        local chapter, search, lines, status = chapters[run.stage], searches[run.stage], {}, texts.status
         if not riskOnly and run.objective and run.objective.state == "search" then
-            lines[#lines + 1] = "|cff70e6cc선택 수색: " .. chapter.name .. "|r · " .. Locate(run.objective)
-            lines[#lines + 1] = string.format("보스 등장 시 수색 종료 · |cffffcc00남은 %d초|r", math.ceil(SurvivorExpedition.SearchRemaining()))
-            lines[#lines + 1] = chapter.action .. (search.seconds and string.format(" (%.1f/%.0f초)", math.min(run.objective.progress, search.seconds), search.seconds)
-                or search.mode ~= "courier" and (" (" .. (run.objective.index - 1) .. "/" .. #run.objective.points .. ")") or "")
+            lines[#lines + 1] = string.format(status.search, chapter.name, Locate(run.objective))
+            lines[#lines + 1] = string.format(status.searchEnds, math.ceil(SurvivorExpedition.SearchRemaining()))
+            lines[#lines + 1] = chapter.action .. (search.seconds and string.format(status.hold, math.min(run.objective.progress, search.seconds), search.seconds)
+                or search.mode ~= "courier" and string.format(status.points, run.objective.index - 1, #run.objective.points) or "")
         end
         if run.risk and run.risk.state == "offered" then
             local _, closes = RiskWindow()
-            lines[#lines + 1] = "|cffeb82f5위험: " .. chapter.relic .. "|r · " .. Locate(run.risk)
-            lines[#lines + 1] = string.format("접근 후 ‘조사 수락’ · 종료 %d초 · %s 장비", math.ceil(math.max(0, closes - (RunSession.GetElapsed() - run.started))), SurvivorConfig.encounters[run.stage].riskReward.label)
-            lines[#lines + 1] = "수락 후 30초: " .. RiskPenalty(" · ")
-            lines[#lines + 1] = "장소를 벗어나도 도전은 유지됩니다."
+            lines[#lines + 1] = string.format(status.risk, chapter.relic, Locate(run.risk))
+            lines[#lines + 1] = string.format(status.riskAccept, math.ceil(math.max(0, closes - (RunSession.GetElapsed() - run.started))),
+                SurvivorConfig.encounters[run.stage].riskReward.label)
+            lines[#lines + 1] = string.format(status.riskPenalty, RiskPenalty(" · "))
+            lines[#lines + 1] = status.riskKeeps
         elseif SurvivorExpedition.RiskActive() then
-            lines[#lines + 1] = string.format("|cffeb82f5봉인 경보 %d초|r · %s", math.ceil(math.max(0, run.risk.untilTime - RunSession.GetElapsed())),
+            lines[#lines + 1] = string.format(status.riskActive, math.ceil(math.max(0, run.risk.untilTime - RunSession.GetElapsed())),
                 RiskPenalty(" / "))
         end
         return table.concat(lines, "\n")
@@ -266,7 +272,7 @@ do
         end
     end
     function SurvivorExpedition.EndStage()
-        if run.risk and run.risk.state == "active" and run.records[run.stage] then run.records[run.stage].risk = "중단 · 보상 없음" end
+        if run.risk and run.risk.state == "active" and run.records[run.stage] then run.records[run.stage].risk = texts.risk.interrupted end
         -- Detach ownership before native calls; a failed removal must not keep
         -- the old markers or block the next BeginStage/Reset.
         local old = run

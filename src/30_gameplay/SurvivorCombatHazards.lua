@@ -11,13 +11,13 @@ do
     local Height = SurvivorUtil.TerrainZ
     local ActorStep = SurvivorUtil.ActorStep
     local Enemy, HostileStopped, SetUnitPause, UnitTime, ImpactPoint, FaceMissile, HurtHero
-    local CreateObject, DestroyObject, TrackHostile, ZoneLifetime, WarningStrip, SegmentDistanceSquared, MoveEnemy, SpawnEnemy
+    local CreateObject, DestroyObject, OwnActor, StartActor, ZoneLifetime, WarningStrip, SegmentDistanceSquared, MoveEnemy, SpawnEnemy
     local Stage, Boss, BossDefeated, Bounds, EnemyCount, ExtendWarning, Outside
     function SurvivorCombatHazards.Bind(combat)
         Enemy, HostileStopped = combat.Enemy, combat.HostileStopped
         SetUnitPause, UnitTime = combat.SetUnitPause, combat.UnitTime
         ImpactPoint, FaceMissile, HurtHero = combat.ImpactPoint, combat.FaceMissile, combat.HurtHero
-        CreateObject, DestroyObject, TrackHostile = combat.CreateObject, combat.DestroyObject, combat.TrackHostile
+        CreateObject, DestroyObject, OwnActor, StartActor = combat.CreateObject, combat.DestroyObject, combat.OwnActor, combat.StartActor
         ZoneLifetime, WarningStrip, SegmentDistanceSquared = combat.ZoneLifetime, combat.WarningStrip, combat.SegmentDistanceSquared
         MoveEnemy, SpawnEnemy = combat.MoveEnemy, combat.SpawnEnemy
         -- Values the combat owner changes during a run are read when needed.
@@ -98,8 +98,8 @@ do
             source = environment and run.hero or Boss(), environment = environment,
             radius = radius, damage = (environment and SurvivorConfig.enemyHazards.blast.lavaDamage or SurvivorConfig.bossBlastDamage) * SurvivorConfig.stageDamage[stage] * run.difficulty.damage,
             life = delay, markers = {}, isStationary = true, isAnonymous = true,
-            selfInteractions = ResolveBossBlast, destroy = DestroyObject}
-        run.objects[blast] = true
+            selfInteractions = ResolveBossBlast}
+        OwnActor(blast)
         -- One red ground ring sized to the blast radius marks the whole danger area.
         local marker = AddSpecialEffect(SurvivorConfig.warningRingModel, x, y)
         blast.markers[1] = marker
@@ -109,8 +109,7 @@ do
         BlzSetSpecialEffectColor(marker, color[1], color[2], color[3])
         blast.warningAlpha = SurvivorConfig.bossWarningAlpha
         BlzSetSpecialEffectAlpha(marker, blast.warningAlpha)
-        TrackHostile(blast)
-        ALICE_Create(blast)
+        StartActor(blast)
     end
     function SurvivorCombatHazards.WarnLava()
         local lava = SurvivorConfig.encounters[Stage()].lava
@@ -195,8 +194,8 @@ do
         local warning = {identifier = "hsEnemyRushWarning", x = hx, y = hy, z = Height(hx, hy),
             angle = angle, ca = ca, sa = sa, ax = ax, ay = ay, length = best.back + forward,
             life = c.warning, markers = {}, isStationary = true, isAnonymous = true,
-            selfInteractions = StepRushWarning, destroy = DestroyObject}
-        run.objects[warning] = true
+            selfInteractions = StepRushWarning}
+        OwnActor(warning)
         local danger, width = SurvivorConfig.warningColors.danger, (c.columns - 1) * c.spacing + 2 * c.hitRadius
         WarningStrip(warning, ax, ay, bx, by, width, danger, c.laneAlpha)
         for _, side in ipairs({-1, 1}) do
@@ -216,8 +215,7 @@ do
         ExtendWarning(RunSession.GetElapsed() + c.warning)
         Outside.Alert(c.warning + 1, c.alert, 55, "rush")
         Outside.Cue("elite")
-        TrackHostile(warning)
-        ALICE_Create(warning)
+        StartActor(warning)
         return true
     end
     local function ReleaseSpecial(self)
@@ -419,14 +417,13 @@ do
             and Outside.UseAdvantage(stage)
         ExtendWarning(RunSession.GetElapsed() + self.delay)
         record.special = self
-        run.objects[self] = true
+        OwnActor(self)
         IssueImmediateOrder(source, "stop")
         SetUnitPause(source, record, "special", true)
         SetUnitFacing(source, angle * bj_RADTODEG)
         special.start(self, {x = x, y = y, hx = hx, hy = hy, angle = angle, informed = informed, advantage = advantage})
         ExtendWarning(RunSession.GetElapsed() + self.delay + config.warningTail)
-        TrackHostile(self)
-        ALICE_Create(self)
+        StartActor(self)
     end
     -- Boss attack patterns by encounters[stage].pattern: every special above, a targeted
     -- blast on the hero, and the cross of a centre blast with four delayed arms.
@@ -490,8 +487,8 @@ do
         local x, y = GetUnitX(run.hero), GetUnitY(run.hero)
         local self = {identifier = "hsEnemyPlague", source = source, x = x, y = y, z = Height(x, y),
             elapsed = 0, nextHit = plague.delay, damage = plague.damage * record.damageScale, markers = {},
-            isStationary = true, isAnonymous = true, selfInteractions = PlagueStep, destroy = DestroyObject}
-        run.objects[self] = true
+            isStationary = true, isAnonymous = true, selfInteractions = PlagueStep}
+        OwnActor(self)
         for i = 1, plague.markers do
             local angle = i * 2 * math.pi / plague.markers
             local marker = AddSpecialEffect(SurvivorConfig.warningModel, x + math.cos(angle) * plague.radius, y + math.sin(angle) * plague.radius)
@@ -500,8 +497,7 @@ do
             self.markers[#self.markers + 1] = marker
         end
         ExtendWarning(RunSession.GetElapsed() + plague.delay)
-        TrackHostile(self)
-        ALICE_Create(self)
+        StartActor(self)
     end
     SurvivorCombatHazards.FireEnemyMissile = FireEnemyMissile
     SurvivorCombatHazards.StartSpecial = StartSpecial

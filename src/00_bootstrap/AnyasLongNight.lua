@@ -168,7 +168,7 @@ do
         if not RunSession.CanAct("CHOOSING") or not run.eventOffers or not run.eventOffers[index] then return false end
         local id = run.eventOffers[index]
         run.eventOffers = nil
-        assert(SurvivorEquipment.ClaimReward(id, "봉인 조사 보상"), "Risk reward could not be granted")
+        assert(SurvivorEquipment.ClaimReward(id, SurvivorStageData.texts.expedition.rewardSource), "Risk reward could not be granted")
         SurvivorExpedition.RecordReward(id)
         SurvivorUI.HidePanel()
         SurvivorProgression.HoldChoices()
@@ -184,7 +184,8 @@ do
             -- A refusal means a failed pause hook already finished the run, or a kill in
             -- this step requested teardown; either way the risk reward is dropped.
             if not RunSession.BeginChoice() then run.eventOffers = nil; return end
-            SurvivorUI.ShowGearRewards(run.eventOffers, run.stage, ChooseEventGear, "봉인 경보 해제 · " .. SurvivorConfig.encounters[run.stage].riskReward.label .. " 장비 하나 선택")
+            SurvivorUI.ShowGearRewards(run.eventOffers, run.stage, ChooseEventGear, string.format(
+                SurvivorStageData.texts.expedition.rewardTitle, SurvivorConfig.encounters[run.stage].riskReward.label))
         end
         -- A search reward can arrive from a kill inside a weapon hit loop; the board is presentation.
         SurvivorUtil.Present("damage board", RefreshDamageBoard)
@@ -292,25 +293,32 @@ do
                         SurvivorCombat.CastWeapon(startingWeapon)
                         SurvivorUI.Notify(SurvivorStage.Get(stage).name)
                     else
-                        SurvivorUI.Notify(SurvivorStage.Get(stage).name .. " · 생명력 회복")
+                        SurvivorUI.Notify(string.format(SurvivorStageData.texts.stageHealed, SurvivorStage.Get(stage).name))
                     end
                     RefreshDamageBoard()
                     return true
                 end, CanStart)
         end, hero)
     end
-    -- The one subsystem list that moves a live run to the next stage, in order. The run's
-    -- first stage is entered by Start instead, around the hero's creation: Stage.Init/Apply(1)
-    -- before it, Expedition.BeginStage(1) after it; combat, equipment and the loadout start
-    -- on stage 1 from their Init.
-    local function EnterStageSubsystems(index, started)
+    -- Entering a stage takes three groups of steps, in this order. Start enters the run's
+    -- first stage and NextStage every later one; both call the shared groups below.
+    --   carry over:  equipment, loadout and combat move the live hero to the new stage. On
+    --                the first stage their Init does this instead (NextStage only).
+    --   arena:       the stage's terrain, walls and dressing. Start applies it before it
+    --                creates the hero, NextStage after combat cleared the old battlefield.
+    --   objectives:  the stage's expedition, last, once every subsystem owns the hero.
+    local function EnterStageArena(index) SurvivorStage.Apply(index) end
+    local function OpenStageObjectives(index, started)
+        SurvivorExpedition.BeginStage(run.hero, index, started, ExpeditionReward, expeditionCombat)
+    end
+    local function EnterNextStage(index, started)
         SurvivorEquipment.SetStage(index)
         SurvivorEquipment.Reconcile()
         SurvivorNativeLoadout.Refresh()
         SurvivorCombat.BeginStage(index, started)
-        SurvivorStage.Apply(index)
-        SurvivorExpedition.BeginStage(run.hero, index, started, ExpeditionReward, expeditionCombat)
-        SurvivorEquipment.CarryGroundToStage()
+        EnterStageArena(index)
+        OpenStageObjectives(index, started)
+        SurvivorEquipment.CarryGroundToStage() -- Gear left on the cleared stage follows the hero.
     end
     function AnyasLongNight.NextStage()
         if not RunSession.CanAct("STAGE_CLEAR") or run.transition ~= "result" or run.stage >= SurvivorConfig.stages then return false end
@@ -319,7 +327,7 @@ do
         -- Commit the stage number only after every subsystem accepted it: a failure
         -- here reports the cleared stage, not an empty record for the next one.
         local nextStage, started = run.stage + 1, RunSession.GetElapsed()
-        EnterStageSubsystems(nextStage, started)
+        EnterNextStage(nextStage, started)
         run.stage, run.stageStarted, run.stageStartKills = nextStage, started, run.kills
         ResetStageClocks(run)
         ShowStageIntroduction(ticket)
@@ -394,7 +402,7 @@ do
         run.build = SurvivorAugments.NewBuild(startingWeapon, startingTrinket, heroId)
         run.stats, run.offers = run.build.stats, nil
         SurvivorStage.Init(arena)
-        SurvivorStage.Apply(1)
+        EnterStageArena(1) -- Before the hero exists (see EnterNextStage).
         run.rerollsRemaining = SurvivorConfig.rerollsPerRun
         run.hero = CreateUnit(SurvivorUtil.Owner(), SurvivorConfig.heroes[heroId].unitId, x, y, 270)
         assert(run.hero ~= nil, "Hero object ID is missing")
@@ -410,7 +418,7 @@ do
         SurvivorEquipment.Init(run.hero, run.build, SurvivorUI.Notify)
         SetWidgetLife(run.hero, BlzGetUnitMaxHP(run.hero)) -- Start at full HP, including the chosen vitality trinket.
         SurvivorNativeLoadout.Init(run.hero, run.build)
-        SurvivorExpedition.BeginStage(run.hero, 1, 0, ExpeditionReward, expeditionCombat)
+        OpenStageObjectives(1, 0)
         assert(RunSession.Start(Step, {pause = PauseRun, resume = ResumeRun, finish = Finish}), "Could not start run")
         SurvivorCombat.TrackWeapons(run.build.weapons)
         RefreshDamageBoard()

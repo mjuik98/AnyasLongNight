@@ -1,6 +1,8 @@
 // Stage arenas, scenery, ambience and reachability.
 import assert from 'node:assert/strict';
-import {collectSources, terrainInfo, mapInfo, baseMapPath} from '../build.mjs';
+import {collectSources} from '../lib/bundle.mjs';
+import {terrainInfo, mapInfo} from '../lib/map-info.mjs';
+import {baseMapPath} from '../lib/project.mjs';
 import {openMap} from '../mpq.mjs';
 import {config, metrics, stage, story, suite, uiModules} from './harness.mjs';
 import {mocks, stageMocks} from './mocks.mjs';

@@ -26,8 +26,7 @@ do
     local run = NewRun()
     -- Map-lifetime: the UI revision only grows, so a cached render never matches a new run.
     local uiRevision = 0
-    -- Auto-pickup modes in cycle order: the lowest rarity rank picked up (nil: none).
-    local pickupModes = {{name = "전체", rank = 1}, {name = "희귀 이상", rank = 2}, {name = "영웅만", rank = 3}, {name = "끔"}}
+    local pickupModes = SurvivorEquipmentData.pickupModes
     local rarityRank = {common = 1, rare = 2, epic = 3}
     -- Copies of one catalog item worth carrying: two rings fill both ring slots.
     local copyLimits = {Ring = 2}
@@ -323,7 +322,7 @@ do
                 families[#families + 1] = profile.element
             end
         end
-        families[#families + 1] = "공용"
+        families[#families + 1] = SurvivorEquipmentData.texts.sharedFamily
         return families
     end
     SurvivorEquipment.FamilyLabel, SurvivorEquipment.Family = Catalog.FamilyLabel, Catalog.Family

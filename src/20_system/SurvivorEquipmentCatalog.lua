@@ -130,11 +130,11 @@ do
     function SurvivorEquipmentCatalog.Family(id)
         local entry = assert(byId[id], "Unknown equipment family")
         -- Attack-tag sets serve both heroes' tagged weapons, whatever their element.
-        if entry.set and sets[entry.set].shared then return "공용" end
+        if entry.set and sets[entry.set].shared then return data.texts.sharedFamily end
         if entry.set then return SurvivorAugments.Get(sets[entry.set].weapons[1]).element end
         for scope in pairs(entry.bonuses) do
             if scope ~= "all" and scope ~= "set" then return SurvivorAugments.Get(scope).element end
         end
-        return "공용"
+        return data.texts.sharedFamily
     end
 end

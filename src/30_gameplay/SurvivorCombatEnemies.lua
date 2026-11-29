@@ -52,11 +52,7 @@ do
         record.moveX, record.moveY = x, y
         IssuePointOrder(unit, "move", x, y)
     end
-    local eliteTraits = {
-        {id = "tracker", name = "추격자", color = {255, 145, 70}, model = [[Abilities\Spells\Orc\Bloodlust\BloodlustTarget.mdl]]},
-        {id = "guardian", name = "결계지기", color = {90, 160, 255}, model = [[Abilities\Spells\Human\ManaShield\ManaShieldTarget.mdl]]},
-        {id = "plague", name = "역병술사", color = {200, 100, 230}, model = [[Abilities\Spells\Undead\DiseaseCloud\DiseaseCloudTarget.mdl]]},
-    }
+    local eliteTraits, names = SurvivorConfig.eliteTraits, SurvivorConfig.enemyNames
     function SurvivorCombatEnemies.Spawn(elite, kind)
         local c, elapsed = SurvivorConfig, RunSession.GetElapsed() - run.stageStarted
         local encounter = c.encounters[run.stage]
@@ -121,7 +117,7 @@ do
             if theme.burningBoss then
                 run.units[enemy].cosmetic = AddSpecialEffectTarget("Abilities\\Spells\\NightElf\\Immolation\\ImmolationTarget.mdl", enemy, "origin")
             end
-            BlzSetUnitName(enemy, run.stage .. "단계 보스 · " .. encounter.bossName)
+            BlzSetUnitName(enemy, string.format(names.boss, run.stage, encounter.bossName))
             SetUnitScale(enemy, 1.6, 1.6, 1.6)
         elseif profile then
             BlzSetUnitName(enemy, kind == "flying" and encounter.flyingName or encounter.rangedName)
@@ -129,7 +125,7 @@ do
             BlzUnitDisableAbility(enemy, FourCC("Aatk"), true, true)
         elseif elite then
             SetUnitScale(enemy, 1.35, 1.35, 1.35)
-            BlzSetUnitName(enemy, "정예 · " .. encounter.meleeName)
+            BlzSetUnitName(enemy, string.format(names.elite, encounter.meleeName))
         else
             BlzSetUnitName(enemy, encounter.meleeName)
             local scale = encounter.meleeScale
@@ -142,7 +138,7 @@ do
             local record = run.units[enemy]
             record.trait, record.nextTrait = trait.id, UnitTime(record) + 3
             record.cosmetic = AddSpecialEffectTarget(trait.model, enemy, "origin")
-            BlzSetUnitName(enemy, "정예 " .. trait.name .. " · " .. encounter.meleeName)
+            BlzSetUnitName(enemy, string.format(names.trait, trait.name, encounter.meleeName))
             color = trait.color
         end
         run.units[enemy].baseColor = {color[1], color[2], color[3], 255}
@@ -165,7 +161,7 @@ do
         record.courier, record.waypoint = points, 2
         SetUnitX(unit, points[1].x); SetUnitY(unit, points[1].y)
         SetUnitMoveSpeed(unit, 260); record.baseSpeed = 260
-        BlzSetUnitName(unit, "수색 명령을 지닌 전령")
+        BlzSetUnitName(unit, names.courier)
         record.baseColor = {235, 210, 100, 255}
         Status.Color(unit, record)
         BlzUnitDisableAbility(unit, FourCC("Aatk"), true, true)
@@ -282,8 +278,8 @@ do
         for _, u in ipairs(rushHits) do
             local record = run.units[u]
             if record and Enemy(u) then
-                HurtHero(u, SurvivorConfig.enemyDamage * record.damageScale * SurvivorConfig.swarmRush.damage, "무리 돌진",
-                    "붉은 통로가 표시되면 화살표와 수직으로 벗어나세요.")
+                HurtHero(u, SurvivorConfig.enemyDamage * record.damageScale * SurvivorConfig.swarmRush.damage,
+                    SurvivorConfig.swarmRush.name, SurvivorConfig.swarmRush.hint)
                 if not RunSession.IsRunning() or not Alive(run.hero) then return end
             end
             if run.units[u] and run.units[u].releaseRush then SurvivorCombatEnemies.Release(u) end

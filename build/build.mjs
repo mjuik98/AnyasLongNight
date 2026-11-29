@@ -1,7 +1,7 @@
 // Ordinary builds synchronize game/editor Lua; --refresh-base imports edited geography.
 // The tooling lives in build/lib (project, catalog, bundle, object-data, map-info,
-// object-patches, text-patches, map-patches, base-map, publish); this file is the CLI and
-// re-exports their public functions for sync-base and the checks.
+// object-patches, text-patches, map-patches, base-map, publish); this file is only the CLI.
+// sync-base and the checks import what they use from those modules directly.
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -14,16 +14,6 @@ import {applyMapPatches} from './lib/map-patches.mjs';
 import {validatePortraitObjects} from './lib/object-patches.mjs';
 import {validateGoldRemoval} from './lib/text-patches.mjs';
 import {publishTransaction} from './lib/publish.mjs';
-export {root, baseMapPath, mapVersion} from './lib/project.mjs';
-export {loadTalentCatalog, talentLua, ownedItemPattern, loadItemTooltipCatalog, loadWeaponTooltipCatalog, growthLevels, weaponObjectCount, itemObjectCount} from './lib/catalog.mjs';
-export {luaLocalLimit, luaLocalBudget, luaLocalPressure, collectSources, replaceBundle, verifyPreserved, editorBundle} from './lib/bundle.mjs';
-export {installGameInterfaceLabel, prepareUIResources, installInterfaceTooltip, cleanWeaponTooltipEntries, prepareWeaponTooltips, stripGoldTooltipText, cleanItemTooltipText, cleanItemTooltipEntries, prepareItemTooltipCleanup, removeGoldObjectData, removeGoldStrings, removeGoldMisc, prepareGoldRemoval, validateGoldRemoval, installExperienceCurve, installMapVersion} from './lib/text-patches.mjs';
-export {parseObjectData, serializeObjectData, parseUnits, serializeUnits, goldObjectSpecs} from './lib/object-data.mjs';
-export {bonusUnits, bonusItems, installBonusItems, prepareBonusItems, installBonusUnits, installEnemyCombatFields, prepareBonusUnits, statDetailRows, statDisplays, installStatDetails, prepareStatDetails, installNativeTalents, prepareNativeTalents, weaponObjectPattern, additionalWeaponObjects, armorTrinket, itemTemplates, installGrowthObjects, prepareGrowthObjects, installHeroRegeneration, putressHero, installPutressHero, validateStrengthRegeneration, prepareHeroRegeneration, portraitUnits, installPortraitUnits, validatePortraitObjects} from './lib/object-patches.mjs';
-export {terrainInfo, mapInfo} from './lib/map-info.mjs';
-export {mapPatchSteps, applyMapPatches} from './lib/map-patches.mjs';
-export {refreshBase} from './lib/base-map.mjs';
-export {publishTransaction} from './lib/publish.mjs';
 
 function main() {
     const args = process.argv.slice(2);

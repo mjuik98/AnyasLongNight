@@ -8,8 +8,10 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {openMap} from './mpq.mjs';
-import {root, baseMapPath, collectSources, replaceBundle, editorBundle, verifyPreserved, publishTransaction,
-    mapPatchSteps} from './build.mjs';
+import {root, baseMapPath} from './lib/project.mjs';
+import {collectSources, replaceBundle, editorBundle, verifyPreserved} from './lib/bundle.mjs';
+import {publishTransaction} from './lib/publish.mjs';
+import {mapPatchSteps} from './lib/map-patches.mjs';
 
 export function syncBase(base, bundle, snapshots = new Map()) {
     const map = openMap(base);

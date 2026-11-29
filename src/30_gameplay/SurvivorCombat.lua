@@ -203,6 +203,19 @@ do
         -- Keep coordinates intact until ALICE_Kill completes actor destruction.
         if #errors > 0 then error(table.concat(errors, "\n"), 0) end
     end
+    -- Every combat actor is owned by the run before anything else can fail, so Cleanup
+    -- removes it, and started once complete: a hostile actor joins the time stop, then ALICE
+    -- schedules it. CreateObject does both around its effect; an actor without its own effect
+    -- (markers, lightning or a plain timer) calls OwnActor and StartActor itself.
+    local function OwnActor(object)
+        object.destroy = object.destroy or DestroyObject
+        run.objects[object] = true
+        return object
+    end
+    local function StartActor(object)
+        TrackHostile(object)
+        ALICE_Create(object)
+    end
     local function FriendlyEffectAlpha(object, warning)
         -- A weapon can mark its own effect opaque (e.g. Putress models that keep their colours).
         local style = object.opaque and OPAQUE or ObjectStyle(object)
@@ -213,7 +226,7 @@ do
             or AddSpecialEffect(model, object.x, object.y)
         assert(object.visual ~= nil, "Could not create combat effect")
         object.destroy = DestroyObject
-        run.objects[object] = true
+        OwnActor(object)
         BlzSetSpecialEffectScale(object.visual, scale)
         if not object.attachPoint then BlzSetSpecialEffectZ(object.visual, object.z) end
         local style = ObjectStyle(object)
@@ -227,8 +240,7 @@ do
         if tint == nil then tint = weapon and (weapon.tint or SurvivorConfig.elements[weapon.element].tint) end
         tint = tint or style.color
         if tint then BlzSetSpecialEffectColor(object.visual, tint[1], tint[2], tint[3]) end
-        TrackHostile(object)
-        ALICE_Create(object)
+        StartActor(object)
     end
     local ZoneLifetime = ActorStep(function(zone, dt)
         if HostileStopped(zone) then return dt end
@@ -424,15 +436,16 @@ do
         local text = SurvivorConfig.damageReport
         return #lines > 0 and text.title .. "\n" .. table.concat(lines, "\n") or text.empty
     end
+    -- The extracted modules that keep stage-scoped state each reset their own sub-table.
+    local stageModules = {Weapons, Supplies, Sets, Hero}
+    local function BeginModuleStages(elapsed)
+        for _, module in ipairs(stageModules) do module.BeginStage(elapsed) end
+    end
     function SurvivorCombat.BeginStage(index, elapsed)
         assert(Alive(run.hero) and index >= 1 and index <= SurvivorConfig.stages, "Invalid stage transition")
         SurvivorCombat.ClearBattlefield()
         run.stage, run.stageStarted, run.enemyCount, run.boss, run.bossDefeated, run.warningUntil = index, elapsed, 0, nil, false, 0
-        run.casts.clocks = {}
-        run.supplies.count, run.supplies.nextAt = 0, elapsed + SurvivorConfig.bonusProps.firstSpawn
-        Sets.BeginStage()
-        run.survival.escapeReady = true
-        run.survival.recentDamage = {}
+        BeginModuleStages(elapsed)
         for _, data in pairs(run.damageTotals) do data.stageDamage = 0 end
         -- Keep the same hero/XP/inventory and the same damage ledger across stages.
         SetUnitX(run.hero, (run.bounds.minX + run.bounds.maxX) / 2)
@@ -507,7 +520,7 @@ do
         run.difficulty = assert(SurvivorConfig.difficulties[difficultyId or "normal"], "Invalid combat difficulty")
         AttachModules()
         run.onBonus = bonusCallback
-        run.supplies.count, run.supplies.nextAt = 0, RunSession.GetElapsed() + SurvivorConfig.bonusProps.firstSpawn
+        BeginModuleStages(RunSession.GetElapsed()) -- The run's first stage.
         run.stats.nativeRegenerationPaused, run.stats.combatPaused = false, false
         SurvivorAugments.ApplyHeroRegeneration(run.hero, run.stats)
         run.queryGroup = CreateGroup()
@@ -575,7 +588,7 @@ do
         Hit = Hit, AreaHit = Weapons.AreaHit, HurtHero = Hero.HurtHero, Residue = Weapons.Residue, StopUnitTime = Time.StopUnitTime,
         Candidates = Candidates, AreaCandidates = AreaCandidates, ReleaseCandidates = ReleaseCandidates,
         ImpactPoint = ImpactPoint, FaceMissile = FaceMissile, ProcVisual = Weapons.ProcVisual, FallPayload = Weapons.FallPayload,
-        CreateObject = CreateObject, DestroyObject = DestroyObject, TrackHostile = TrackHostile, ZoneLifetime = ZoneLifetime,
+        CreateObject = CreateObject, DestroyObject = DestroyObject, OwnActor = OwnActor, StartActor = StartActor, ZoneLifetime = ZoneLifetime,
         WarningStrip = WarningStrip, SegmentDistanceSquared = SegmentDistanceSquared, MoveEnemy = Enemies.Move, SpawnEnemy = Enemies.Spawn,
         HeroYaw = HeroYaw, MeleeGuard = Sets.MeleeGuard, Outside = outside,
         ReactionScale = Sets.ReactionScale, ReactionKill = Sets.ReactionKill, PoisonCapBonus = Sets.PoisonCapBonus,

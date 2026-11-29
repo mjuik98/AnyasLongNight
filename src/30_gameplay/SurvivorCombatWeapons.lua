@@ -17,12 +17,12 @@ do
     local casts = {} -- engine name -> cast(id, shot)
     local Enemy, AttackTarget, GroundTarget, GroundEnemy, HeroYaw
     local Hit, Candidates, AreaCandidates, ReleaseCandidates, ImpactPoint, FaceMissile
-    local CreateObject, DestroyObject, ZoneLifetime, SegmentDistanceSquared
+    local CreateObject, OwnActor, StartActor, ZoneLifetime, SegmentDistanceSquared
     function SurvivorCombatWeapons.Bind(combat)
         Enemy, AttackTarget, GroundTarget, GroundEnemy = combat.Enemy, combat.AttackTarget, combat.GroundTarget, combat.GroundEnemy
         Hit, Candidates, AreaCandidates, ReleaseCandidates = combat.Hit, combat.Candidates, combat.AreaCandidates, combat.ReleaseCandidates
         ImpactPoint, FaceMissile, HeroYaw = combat.ImpactPoint, combat.FaceMissile, combat.HeroYaw
-        CreateObject, DestroyObject, ZoneLifetime = combat.CreateObject, combat.DestroyObject, combat.ZoneLifetime
+        CreateObject, OwnActor, StartActor, ZoneLifetime = combat.CreateObject, combat.OwnActor, combat.StartActor, combat.ZoneLifetime
         SegmentDistanceSquared = combat.SegmentDistanceSquared
     end
     -- The run table owned by SurvivorCombat (hero, stats, units, objects, bounds and run.casts).
@@ -30,6 +30,8 @@ do
     -- live summons per weapon and the shatter cooldown.
     function SurvivorCombatWeapons.NewState() return {clocks = {}, summons = {}, shatterReady = 0} end
     function SurvivorCombatWeapons.Attach(state) run = state end
+    -- A stage restarts every weapon cooldown; summons and the shatter cooldown carry over.
+    function SurvivorCombatWeapons.BeginStage() run.casts.clocks = {} end
     local Throw, AreaHit, Residue, FallPayload, Shatter
     -- The hit kind of an area object: setProc "tag" marks an attack-tag set extra, any
     -- other setProc or secondary an extra hit, otherwise the weapon's primary hit.
@@ -200,10 +202,10 @@ do
             local tx, ty, tz = ImpactPoint(target)
             local bolt = {identifier = "hsLightning", x = x, y = y, z = z,
                 life = 0.22, isStationary = true, isAnonymous = true,
-                selfInteractions = ZoneLifetime, destroy = DestroyObject}
+                selfInteractions = ZoneLifetime}
             bolt.lightning = AddLightningEx(w.lightning or (jump == 1 and "CLPB" or "CLSB"), true, x, y, z, tx, ty, tz)
-            run.objects[bolt] = true
-            ALICE_Create(bolt)
+            OwnActor(bolt)
+            StartActor(bolt)
             -- Unattached: an attached effect inherits each unit's model and SetUnitScale size.
             CreateObject({identifier = "hsChainHit", weapon = weapon, x = tx, y = ty, z = tz,
                 life = SurvivorConfig.chainHitDuration,
@@ -324,9 +326,8 @@ do
                 local strike = {identifier = "hsMonsoon", weapon = w.weaponId, model = w.model,
                     statusScale = w.statusScale, x = tx, y = ty, z = tz,
                     life = life, radius = w.radius, damage = w.damage,
-                    isAnonymous = true, isStationary = true, selfInteractions = StrikeMonsoon, destroy = DestroyObject}
-                run.objects[strike] = true
-                ALICE_Create(strike)
+                    isAnonymous = true, isStationary = true, selfInteractions = StrikeMonsoon}
+                StartActor(OwnActor(strike))
             end
         end
     end
@@ -387,8 +388,8 @@ do
             hitModel = w.hitModel, x = x, y = y, z = Height(x, y),
             facing = facing, arc = arc, radius = radius, damage = w.damage, scale = w.scale,
             life = w.duration, hitTimes = {}, isAnonymous = true, isStationary = true,
-            selfInteractions = LingerSlash, destroy = DestroyObject}
-        if area.life > 0 then run.objects[area] = true; ALICE_Create(area) end
+            selfInteractions = LingerSlash}
+        if area.life > 0 then StartActor(OwnActor(area)) end
         HitSlash(area)
     end
     local function ProcVisual(x, y, z, model, scale, weapon)
@@ -974,9 +975,8 @@ do
         for i = 1, run.stats.multiCount do
             local pending = {identifier = "hsExtraAttack", x = GetUnitX(run.hero), y = GetUnitY(run.hero), z = 0,
                 weapon = id, shot = {weapon = snapshot, index = i}, life = i * motion.extraDelay,
-                isAnonymous = true, selfInteractions = ExtraAttack, destroy = DestroyObject}
-            run.objects[pending] = true
-            ALICE_Create(pending)
+                isAnonymous = true, selfInteractions = ExtraAttack}
+            StartActor(OwnActor(pending))
         end
     end
     -- Advance every weapon's cooldown clock by one lifecycle tick and return the weapons

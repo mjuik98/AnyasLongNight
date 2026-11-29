@@ -124,7 +124,11 @@ do
         lockedBanner = "|cffffcc00[보관 잠금] 일괄 정리 제외|r|n",
         rewardSource = "보스 보상", rewardHeld = "\n발밑에 보관 · 수령 전 자동 소멸 없음", rewardBagged = " · 가방에 수령했습니다.",
         pickup = "장비 획득: %s\n확장 인벤토리에서 장착하세요.",
+        -- The cleanup family of shared sets and general gear (SurvivorEquipmentCatalog.Family).
+        sharedFamily = "공용",
     }
+    -- Auto-pickup modes in cycle order: the lowest rarity rank picked up (nil: none).
+    SurvivorEquipmentData.pickupModes = {{name = "전체", rank = 1}, {name = "희귀 이상", rank = 2}, {name = "영웅만", rank = 3}, {name = "끔"}}
     SurvivorEquipmentData.rarities = {
         common = {name = "일반", color = "|cffffffff"},
         rare = {name = "희귀", color = "|cff609fff"},

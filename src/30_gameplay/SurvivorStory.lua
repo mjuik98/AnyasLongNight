@@ -18,6 +18,10 @@ SurvivorStory = {
 }
 do
     local Scene = SurvivorScene
+    -- Shared wording (SurvivorStageData.texts.story). A discovery's replacement lines are
+    -- spoken by the pair the stage scenes always cast: Putress observes, Anya replies.
+    local texts, finish = SurvivorStageData.texts.story, SurvivorStageData.texts.story.finish
+    local observer, replier = SurvivorConfig.heroes.putress.name, SurvivorConfig.heroes.anya.name
     -- The model of each actor a scene direction names (SurvivorStageData direction casts).
     local actorModels = {anya = SurvivorStory.heroModel, putress = SurvivorStory.putressModel,
         figure = SurvivorStory.figureModel, cart = SurvivorStory.transportModel}
@@ -67,14 +71,14 @@ do
     function SurvivorStory.Record(index)
         local entry = assert(SurvivorStageData.stages[index], "Unknown story stage").story
         run.clues[index] = {name = SurvivorStage.Get(index).name,
-            text = entry.clue .. (entry.nextGoal and "\n다음 목표: " .. entry.nextGoal or "")}
+            text = entry.clue .. (entry.nextGoal and string.format(texts.nextGoal, entry.nextGoal) or "")}
     end
     function SurvivorStory.JournalChapters()
         local chapters = {}
         for i = 1, #SurvivorStageData.stages do
             local clue, extra, pages = run.clues[i], outside.Journal(i), {}
             if clue or extra ~= "" then
-                pages[#pages + 1] = (clue and clue.text or "주요 경로: 아직 확보하지 못함")
+                pages[#pages + 1] = (clue and clue.text or texts.noRoute)
                     .. (extra ~= "" and "\n\n" .. extra or "")
             end
             for _, line in ipairs(run.dialogue[i] or {}) do
@@ -101,7 +105,7 @@ do
         key = table.concat(parts, "\n")
         RememberPages(pages)
         local concise = summaryMode and seenScenes[key] == true
-        local shown = concise and {Page("수색 기록", summary)} or pages
+        local shown = concise and {Page(texts.summarySpeaker, summary)} or pages
         local function RenderPage(page)
             local ok, message = pcall(function()
                 Scene.SelectSpeaker(shown[page].speaker)
@@ -111,7 +115,7 @@ do
         end
         local ok, message = pcall(function()
             Scene.BeginPortraits(hero or Scene.HiddenHero(), not concise)
-            outside.ShowConversation(title .. (concise and " · 요약" or ""), shown, function()
+            outside.ShowConversation(concise and string.format(texts.summaryTitle, title) or title, shown, function()
                 seenScenes[key] = true
                 onComplete()
             end, RenderPage, Scene.CloseHook(), finishLabel)
@@ -143,7 +147,7 @@ do
                 local x, y, actors = Stage(hero, content, true)
                 render = Render(content.direction, actors, x, y)
             end
-            Conversation("briefing", content.title, pages, content.summary, onComplete, render, hero, "수색 준비")
+            Conversation("briefing", content.title, pages, content.summary, onComplete, render, hero, finish.prepare)
         end)
     end
     function SurvivorStory.ShowInterlude(index, hero, onComplete)
@@ -156,18 +160,18 @@ do
         -- where the default line would no longer answer the changed reply.
         local finding = outside.Finding(index)
         local reply = finding and outside.Reply(index)
-        if finding then pages[1] = Page("퓨트리스", content.observation) end
-        if reply then pages[2] = Page("안야", reply) end
-        if finding and content.followUp then pages[3] = Page("퓨트리스", content.followUp) end
+        if finding then pages[1] = Page(observer, content.observation) end
+        if reply then pages[2] = Page(replier, reply) end
+        if finding and content.followUp then pages[3] = Page(observer, content.followUp) end
         -- Every discovery branch closes on the same concrete route and shared task.
         Scene.Run(function()
             local x, y, actors, placed = Stage(hero, content, finding)
-            local summary = (finding or content.summary) .. (reply and "\n안야: " .. reply or "")
-                .. "\n다음 목표: " .. story.nextGoal
+            local summary = (finding or content.summary) .. (reply and string.format(texts.replyLine, replier, reply) or "")
+                .. string.format(texts.nextGoal, story.nextGoal)
             Conversation("interlude" .. index, SurvivorStage.Get(index).name, pages, summary, function()
                 SurvivorStory.Record(index)
                 onComplete()
-            end, Render(content.direction, actors, x, y, placed), hero, "보상 선택")
+            end, Render(content.direction, actors, x, y, placed), hero, finish.reward)
         end)
     end
     -- Arrival scenes open stages 2-5 in the new place. They never repeat the previous
@@ -185,8 +189,8 @@ do
                 render = Render(content.direction, actors, x, y)
             end
             Conversation("arrival" .. index, SurvivorStage.Get(index).name, pages,
-                content.summary .. "\n이번 목표: " .. SurvivorStage.Get(index).mission,
-                onComplete, render, hero, "수색 준비")
+                content.summary .. string.format(texts.currentGoal, SurvivorStage.Get(index).mission),
+                onComplete, render, hero, finish.prepare)
         end)
     end
     function SurvivorStory.ShowEnding(hero, onComplete)
@@ -207,7 +211,7 @@ do
             Conversation("ending", content.title, pages, content.summary, function()
                 SurvivorStory.Record(last)
                 onComplete()
-            end, Render(content.direction, actors, x, y), hero, "결과 보기")
+            end, Render(content.direction, actors, x, y), hero, finish.result)
         end)
     end
 end

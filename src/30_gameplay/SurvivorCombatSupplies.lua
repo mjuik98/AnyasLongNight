@@ -16,6 +16,10 @@ do
     -- pickup items and the purge guard (a purge's kills skip death procs).
     function SurvivorCombatSupplies.NewState() return {count = 0, nextAt = 0, items = {}, purging = false} end
     function SurvivorCombatSupplies.Attach(state) run = state end
+    -- A stage starts with no crates and its first one firstSpawn seconds in; dropped items carry over.
+    function SurvivorCombatSupplies.BeginStage(elapsed)
+        run.supplies.count, run.supplies.nextAt = 0, elapsed + SurvivorConfig.bonusProps.firstSpawn
+    end
     function SurvivorCombatSupplies.PurgeNearby()
         if not RunSession.IsRunning() or not Alive(run.hero) then return 0 end
         local config, victims, count = SurvivorConfig.bonusProps, {}, 0

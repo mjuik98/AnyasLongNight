@@ -16,9 +16,31 @@ SurvivorConfig = {
     searchRecovery = {fraction = 0.25, wardDuration = 12},
     -- The defeat page's hit log: the last `entries` hits, shown while within `window` seconds.
     damageHistory = {window = 8, entries = 5},
+    -- Hero survival wording (SurvivorCombatHero): the search recovery, the hit log and its
+    -- dodge hint, an unnamed hit (melee swing or environment) and the shadow escape notice.
+    survivalTexts = {recovery = "생명력 %.0f 회복", ward = " / 초과분 보호막 %.0f (%d초)",
+        history = "%.1f초 전 · %s · %s", escaped = "그림자 탈출", damage = "피해 %.0f",
+        hint = "위험 표식 바깥으로 이동하고 장비·성장 구성을 점검하세요.",
+        source = "%s / %s", environment = "환경",
+        melee = {name = "일반 공격", hint = "근접 적에게 포위되지 않도록 넓은 쪽으로 이동하세요."},
+        escape = "|cffbbaaff그림자 탈출 · %s|r\n생명력 최소 %d%% · %g초 무적\n다음 스테이지에서 재충전",
+        escapeMoved = "순간 이동", escapeHeld = "제자리 보호"},
     -- Guardian elites shield nearby enemies; an active risk investigation hits harder and spawns more.
     eliteGuardian = {radius = 400, damageTaken = 0.70},
-    riskChallenge = {enemyDamage = 1.25, spawnRate = 1.35},
+    -- Elites take these traits in turn (SurvivorCombatEnemies): name, tint and marker model.
+    eliteTraits = {
+        {id = "tracker", name = "추격자", color = {255, 145, 70}, model = [[Abilities\Spells\Orc\Bloodlust\BloodlustTarget.mdl]]},
+        {id = "guardian", name = "결계지기", color = {90, 160, 255}, model = [[Abilities\Spells\Human\ManaShield\ManaShieldTarget.mdl]]},
+        {id = "plague", name = "역병술사", color = {200, 100, 230}, model = [[Abilities\Spells\Undead\DiseaseCloud\DiseaseCloudTarget.mdl]]},
+    },
+    -- Spawned unit names (SurvivorCombatEnemies): stage boss, plain and trait elites, the courier.
+    enemyNames = {boss = "%d단계 보스 · %s", elite = "정예 · %s", trait = "정예 %s · %s", courier = "수색 명령을 지닌 전령"},
+    -- Risk investigation: accepted within acceptRadius of its marker, it lasts duration seconds.
+    -- Its offer opens at opensBy seconds into the stage (earlier when the boss comes soon, so
+    -- the offer stays open at least acceptWindow seconds) and closes by latestClose, always
+    -- leaving a full challenge before the boss.
+    riskChallenge = {enemyDamage = 1.25, spawnRate = 1.35, duration = 30, acceptRadius = 140,
+        opensBy = 95, acceptWindow = 60, latestClose = 180},
     escapeDepartureModel = [[Abilities\Spells\NightElf\Blink\BlinkCaster.mdl]],
     escapeArrivalModel = [[Abilities\Spells\NightElf\Blink\BlinkTarget.mdl]],
     enemyLife = 100, enemyDamage = 8, enemyMoveSpeed = 220,
@@ -80,7 +102,8 @@ SurvivorConfig = {
         rows = 3, columns = 6, spacing = 110, distance = 1500, minDistance = 1100,
         speed = 340, life = 12, hitRadius = 85, damage = 1.5,
         laneAlpha = 60, finalLaneAlpha = 120, edgeAlpha = 210, brightTime = 0.65, arrowSpacing = 300,
-        alert = "|cffff7060무리 돌진|r · 붉은 통로 바깥으로 벗어나세요"},
+        alert = "|cffff7060무리 돌진|r · 붉은 통로 바깥으로 벗어나세요",
+        name = "무리 돌진", hint = "붉은 통로가 표시되면 화살표와 수직으로 벗어나세요."},
     -- The combat damage report's title (SurvivorCombat.DamageReport; the result screen highlights it).
     damageReport = {title = "누적 유효 피해", empty = "누적 유효 피해: 없음"},
     -- Red screen-edge flash on hero damage; strength follows damage / max HP.
