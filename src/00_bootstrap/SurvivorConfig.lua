@@ -10,8 +10,11 @@ SurvivorConfig = {
         {bossStart = 240, duration = 300},
         {bossStart = 240, duration = 300},
     },
-    -- Shadow escape: a lethal hit instead leaves at least escapeLifeFloor of max HP.
-    escapeDuration = 2.5, escapeDistances = {400, 240, 120}, escapeLifeFloor = 0.30,
+    -- Shadow escape: a lethal hit instead leaves at least lifeFloor of max HP for duration
+    -- seconds, moving the hero to the first reachable distance.
+    escape = {duration = 2.5, distances = {400, 240, 120}, lifeFloor = 0.30,
+        departureModel = [[Abilities\Spells\NightElf\Blink\BlinkCaster.mdl]],
+        arrivalModel = [[Abilities\Spells\NightElf\Blink\BlinkTarget.mdl]]},
     -- Search reward: heals this fraction of max HP; the overflow becomes a timed ward.
     searchRecovery = {fraction = 0.25, wardDuration = 12},
     -- The defeat page's hit log: the last `entries` hits, shown while within `window` seconds.
@@ -41,9 +44,7 @@ SurvivorConfig = {
     -- leaving a full challenge before the boss.
     riskChallenge = {enemyDamage = 1.25, spawnRate = 1.35, duration = 30, acceptRadius = 140,
         opensBy = 95, acceptWindow = 60, latestClose = 180},
-    escapeDepartureModel = [[Abilities\Spells\NightElf\Blink\BlinkCaster.mdl]],
-    escapeArrivalModel = [[Abilities\Spells\NightElf\Blink\BlinkTarget.mdl]],
-    enemyLife = 100, enemyDamage = 8, enemyMoveSpeed = 220,
+    meleeEnemy = {life = 100, damage = 8, speed = 220},
     -- Spare slots that own enemies in rotation; see SurvivorCombat NextEnemyOwner.
     enemyPlayerIds = {18, 19, 20, 21, 22, 23}, enemyPlayerName = "적",
     -- Chasers re-aim in this many staggered groups, one group per enemy update.
@@ -73,18 +74,18 @@ SurvivorConfig = {
     -- assets/war3mapMisc.txt sets native max level 70 and cumulative XP thresholds.
     -- Levels 2..5 keep the opening pace; each later step costs 200 XP more.
     -- The complete native table, including the late curve, lives in that asset.
-    eliteInterval = 45.0, eliteLifeMultiplier = 4, eliteDamageMultiplier = 2,
-    eliteExperience = 150,
+    elite = {interval = 45.0, lifeMultiplier = 4, damageMultiplier = 2, experience = 150},
     rangedEnemy = {life = 85, damage = 12,
         speed = 190, range = 400, interval = 2.4, projectileSpeed = 420},
     flyingEnemy = {life = 75, damage = 10,
         speed = 245, range = 400, interval = 2.0, projectileSpeed = 380},
     -- 3.0 DE-only hidden models keep enemy shots distinct from the meteor weapon.
     enemyProjectileModel = [[abilities\spells\undead\cultistflame\cultistflamemissile.mdl]],
-    bossLife = 2400, bossDamage = 25,
-    bossMoveSpeed = 210, bossBlastInterval = 5, bossBlastDelay = 1.25,
-    bossBlastRadius = 240, bossBlastDamage = 75,
-    bossImpactModel = [[abilities\spells\undead\darkhorizon\darkhorizoncasterred.mdl]],
+    -- The stage boss; blast is its regular ground attack and warning its ring's fade-in.
+    boss = {life = 2400, damage = 25, moveSpeed = 210,
+        impactModel = [[abilities\spells\undead\darkhorizon\darkhorizoncasterred.mdl]],
+        blast = {interval = 5, delay = 1.25, radius = 240, damage = 75},
+        warning = {alpha = 90, finalAlpha = 245, brightTime = 0.65}},
     -- Boss/hazard blasts show one ground ring; its scale is radius / warningRingRadius.
     warningRingModel = [[abilities\spells\other\spellmarker\spellmarkerred.mdl]], warningRingRadius = 100,
     specialMarkerModel = [[abilities\spells\other\spellmarker\spellmarkerred.mdl]],
@@ -92,10 +93,9 @@ SurvivorConfig = {
     -- Static 100x100 white plane, stretched to the exact lane or safe-boundary dimensions.
     warningPlaneModel = [[AnyasLongNightUI\WarningPlane.mdx]],
     warningColors = {danger = {255, 75, 65}, safe = {105, 255, 145}},
-    bossWarningAlpha = 90, bossWarningFinalAlpha = 245, bossWarningBrightTime = 0.65,
-    -- Elite arrows use a fixed offset/spacing; larger boss arrows evenly cover the path to its endpoint.
-    dashArrowModel = [[abilities\spells\other\spellmarker\spellarrowred.mdl]], dashArrowScale = 1.2, dashArrowOffset = 150,
-    dashArrowSpacing = 150, bossDashArrowScale = 1.6,
+    -- Elite arrows use a fixed offset/spacing; larger boss arrows (bossScale) evenly cover the path to its endpoint.
+    dashArrow = {model = [[abilities\spells\other\spellmarker\spellarrowred.mdl]], scale = 1.2, offset = 150,
+        spacing = 150, bossScale = 1.6},
     -- A warned lane through the hero, then a block of chasers marches straight across it.
     -- Combat seconds per stage; no rush starts within bossMargin of the boss.
     swarmRush = {firstAt = 50, interval = 50, retry = 5, bossMargin = 15, warning = 2.5,
@@ -364,9 +364,8 @@ SurvivorConfig = {
         acidvials = {damage = 40, interval = 3.0, radius = 130},
     },
     -- World Z = terrain Z + current fly height + model-relative height.
-    missileLaunchHeight = 70, missileImpactHeight = 60,
-    -- Optional rawcode -> body aim height overrides for differently sized models.
-    missileImpactHeightByType = {},
+    -- impactHeightByType: optional rawcode -> body aim height overrides for differently sized models.
+    missile = {launchHeight = 70, impactHeight = 60, impactHeightByType = {}},
     warningModel = [[Abilities\Weapons\FireBallMissile\FireBallMissile.mdl]],
     meteorModel = [[Abilities\Weapons\FireBallMissile\FireBallMissile.mdl]],
     meteorImpactModel = [[Objects\Spawnmodels\Other\NeutralBuildingExplosion\NeutralBuildingExplosion.mdl]],

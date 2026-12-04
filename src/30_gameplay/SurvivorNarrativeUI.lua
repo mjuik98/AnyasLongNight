@@ -5,6 +5,7 @@
 -- operations this module asks for at load, and exposes these functions under its own names.
 SurvivorNarrativeUI = {}
 do
+    local T = SurvivorStageData.texts.ui.narrative
     local NativeHUD, Speech = SurvivorNativeHUD, SurvivorSpeech
     local SetVisible, SetText, Text, FramedPanel, Bind, ReleaseFocus, StopTimer
     local DisplayDamageBoard, InventoryVisible, HideCombatOverlays
@@ -54,8 +55,8 @@ do
         local available, _, pending
         if waiting and preparationFooter then available, _, pending = TalentStatus() end
         if available then
-            SetText(preparationFooter, pending > 0 and "|cffffcc00특성 포인트 전달 대기 · 가방 확인|r"
-                or available > 0 and ("|cffffcc00특성 " .. available .. "포인트 · 장비·특성에서 선택|r") or "")
+            SetText(preparationFooter, pending > 0 and T.talentPending
+                or available > 0 and string.format(T.talentAvailable, available) or "")
         end
         if preparationRoot then SetVisible(preparationRoot, waiting and not InventoryVisible()) end
         if preparationButton then SetVisible(preparationButton, waiting and not InventoryVisible()) end
@@ -156,19 +157,19 @@ do
     function SurvivorNarrativeUI.InterruptCombatPreparation()
         if not preparationReady or not preparationTimer then return false end
         CancelPreparationCountdown()
-        SetText(preparationFooter, "|cffffcc00준비 중단 · 가방을 닫아 주세요.|r\n그다음 ‘수색 시작’을 다시 눌러 주세요.")
+        SetText(preparationFooter, T.preparationInterrupted)
         RenderPreparationVisibility()
         return true
     end
     function SurvivorNarrativeUI.BeginPreparedCombat()
         if not preparationReady or preparationTimer then return false end
         if preparationCheck and not preparationCheck() then
-            SetText(preparationFooter, "|cffffcc00가방을 먼저 닫아 주세요.|r\n수색 시작 전까지 시간은 멈춥니다.")
+            SetText(preparationFooter, T.closeBagFirst)
             return false
         end
         local timer, generation, remaining = CreateTimer(), preparationGeneration.Current(), 3
         preparationTimer = timer
-        SetText(preparationCountdown, "|cffffcc00수색 시작까지\n3|r")
+        SetText(preparationCountdown, string.format(T.countdown, 3))
         RenderPreparationVisibility()
         TimerStart(timer, 1, true, function()
             if not preparationGeneration.Is(generation) or not preparationReady then return end
@@ -179,7 +180,7 @@ do
                 end
                 remaining = remaining - 1
                 if remaining > 0 then
-                    SetText(preparationCountdown, "|cffffcc00수색 시작까지\n" .. remaining .. "|r")
+                    SetText(preparationCountdown, string.format(T.countdown, remaining))
                 else
                     local callback, check = preparationReady, preparationCheck
                     StopPreparation() -- Consume the callback before gameplay or a replacement screen.
@@ -190,7 +191,7 @@ do
                         preparationReady, preparationCheck = callback, check
                         DisplayDamageBoard(false)
                         RenderPreparationVisibility()
-                        SetText(preparationFooter, "|cffffcc00수색을 시작하지 못했습니다.|r\n‘수색 시작’을 다시 눌러 주세요.")
+                        SetText(preparationFooter, T.startFailed)
                         return
                     end
                     RefreshLoot()
@@ -206,7 +207,7 @@ do
         BlzFrameSetText(introTitle, accent .. page.speaker .. "|r")
         BlzFrameSetText(storyPosition, string.format("|cffb2b2b2%s · %d/%d|r", conversationTitle, conversationIndex, #conversation))
         BlzFrameSetText(introText, page.text)
-        BlzFrameSetText(introSkip, conversationIndex == #conversation and (conversationFinishLabel or "계속") or "다음 대사")
+        BlzFrameSetText(introSkip, conversationIndex == #conversation and (conversationFinishLabel or T.continue) or T.nextLine)
         if conversationAction then conversationAction(conversationIndex) end
         NativeHUD.Apply("conversation") -- Selection can make the command/inventory containers visible again.
     end
@@ -256,7 +257,7 @@ do
         BlzFrameSetAbsPoint(introSkip, FRAMEPOINT_CENTER, 0.4, 0.22)
         BlzFrameSetSize(introSkip, 0.15, 0.03)
         BlzFrameSetLevel(introSkip, 23)
-        BlzFrameSetText(introSkip, "계속")
+        BlzFrameSetText(introSkip, T.continue)
         Bind(introSkip, FRAMEEVENT_CONTROL_CLICK, function()
             if not introReady then return end
             ReleaseFocus(introSkip)
@@ -266,7 +267,7 @@ do
         BlzFrameSetAbsPoint(sceneSkip, FRAMEPOINT_CENTER, 0.51, 0.205)
         BlzFrameSetSize(sceneSkip, 0.17, 0.028)
         BlzFrameSetLevel(sceneSkip, 23)
-        BlzFrameSetText(sceneSkip, "장면 건너뛰기")
+        BlzFrameSetText(sceneSkip, T.skipScene)
         Bind(sceneSkip, FRAMEEVENT_CONTROL_CLICK, function()
             ReleaseFocus(sceneSkip)
             SurvivorNarrativeUI.SkipConversation()
@@ -288,7 +289,7 @@ do
         BlzFrameSetPoint(preparationButton, FRAMEPOINT_TOP, preparationRoot, FRAMEPOINT_TOP, 0, -0.191)
         BlzFrameSetSize(preparationButton, 0.24, 0.034)
         BlzFrameSetLevel(preparationButton, 26)
-        BlzFrameSetText(preparationButton, "수색 시작")
+        BlzFrameSetText(preparationButton, T.start)
         Bind(preparationButton, FRAMEEVENT_CONTROL_CLICK, function()
             ReleaseFocus(preparationButton)
             SurvivorNarrativeUI.BeginPreparedCombat()
@@ -335,7 +336,7 @@ do
         BlzFrameSetVisible(introRoot, true)
         BlzFrameSetVisible(introContent, true)
         BlzFrameSetVisible(introSkip, true)
-        BlzFrameSetText(introSkip, buttonLabel or "계속")
+        BlzFrameSetText(introSkip, buttonLabel or T.continue)
         RefreshLoot()
     end
     function SurvivorNarrativeUI.ShowNarrative(title, text, onReady, footer, buttonLabel)
@@ -369,7 +370,7 @@ do
             BlzFrameClearAllPoints(introFooter)
             BlzFrameSetSize(introFooter, 0.492, 0.014)
             BlzFrameSetPoint(introFooter, FRAMEPOINT_TOP, caption, FRAMEPOINT_TOP, 0, -0.108)
-            BlzFrameSetText(introFooter, "|cff969696대사는 직접 넘깁니다 · F10 메뉴|r")
+            BlzFrameSetText(introFooter, T.conversationFooter)
             BlzFrameSetVisible(introFooter, true)
             BlzFrameClearAllPoints(introSkip)
             BlzFrameSetSize(introSkip, 0.16, 0.030)
@@ -390,7 +391,7 @@ do
         if index > 1 then return SurvivorStory.ShowArrival(index, hero, onReady) end
         SurvivorNarrativeUI.ShowNarrative(string.format("%s\n%d / %d · %s", SurvivorStory.title, index, SurvivorConfig.stages, SurvivorStage.Get(index).name),
             SurvivorStory.premise, function() SurvivorStory.ShowBriefing(hero, onReady) end,
-            "우클릭 이동 · 무기는 자동 공격 · F10 메뉴\n" .. SurvivorStory.notice, "장면 보기")
+            T.controls .. SurvivorStory.notice, T.showScene)
     end
     function SurvivorNarrativeUI.ShowCombatPreparation(index, onReady, canStart)
         SetTimeStopFilter(false, true)
@@ -401,8 +402,8 @@ do
         local theme = SurvivorStage.Get(index)
         preparationReady, preparationCheck = onReady, canStart
         -- Fit the actual chapter text instead of retaining a large blank footer.
-        local mission = "|cff9bdbc0이번 목표|r\n" .. theme.mission
-        local hint = "|cffffcc00구역 안내|r\n" .. theme.hint
+        local mission = T.mission .. theme.mission
+        local hint = T.hint .. theme.hint
         local missionHeight = math.max(0.032, Speech.WrappedLines(mission) * 0.0125 + 0.005)
         local hintHeight = math.max(0.044, Speech.WrappedLines(hint) * 0.0125 + 0.005)
         local hintTop = 0.048 + missionHeight + 0.006

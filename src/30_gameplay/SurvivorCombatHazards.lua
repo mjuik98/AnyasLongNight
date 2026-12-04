@@ -72,8 +72,8 @@ do
         blast.life = blast.life - dt
         if blast.life > 0 then
             local c = SurvivorConfig
-            local fraction = 1 - math.min(1, blast.life / c.bossWarningBrightTime)
-            local alpha = math.floor(c.bossWarningAlpha + (c.bossWarningFinalAlpha - c.bossWarningAlpha) * fraction)
+            local fraction = 1 - math.min(1, blast.life / c.boss.warning.brightTime)
+            local alpha = math.floor(c.boss.warning.alpha + (c.boss.warning.finalAlpha - c.boss.warning.alpha) * fraction)
             if blast.warningAlpha ~= alpha then
                 BlzSetSpecialEffectAlpha(blast.markers[1], alpha)
                 blast.warningAlpha = alpha
@@ -84,7 +84,7 @@ do
         local text = SurvivorConfig.enemyHazards.blast
         ALICE_Kill(blast)
         CreateObject({identifier = "hsBossImpact", x = x, y = y, z = z, life = text.impactLife,
-            isAnonymous = true, selfInteractions = ZoneLifetime}, SurvivorConfig.bossImpactModel, radius / 240)
+            isAnonymous = true, selfInteractions = ZoneLifetime}, SurvivorConfig.boss.impactModel, radius / 240)
         local dx, dy = GetUnitX(run.hero) - x, GetUnitY(run.hero) - y
         if dx * dx + dy * dy <= radius * radius then
             HurtHero(source, damage, blast.environment and text.lavaName or text.name, text.hint)
@@ -96,7 +96,7 @@ do
         ExtendWarning(RunSession.GetElapsed() + delay)
         local blast = {identifier = "hsBossWarning", x = x, y = y, z = Height(x, y),
             source = environment and run.hero or Boss(), environment = environment,
-            radius = radius, damage = (environment and SurvivorConfig.enemyHazards.blast.lavaDamage or SurvivorConfig.bossBlastDamage) * SurvivorConfig.stageDamage[stage] * run.difficulty.damage,
+            radius = radius, damage = (environment and SurvivorConfig.enemyHazards.blast.lavaDamage or SurvivorConfig.boss.blast.damage) * SurvivorConfig.stageDamage[stage] * run.difficulty.damage,
             life = delay, markers = {}, isStationary = true, isAnonymous = true,
             selfInteractions = ResolveBossBlast}
         OwnActor(blast)
@@ -107,7 +107,7 @@ do
         BlzSetSpecialEffectScale(marker, blast.radius / SurvivorConfig.warningRingRadius)
         local color = SurvivorConfig.warningColors.danger
         BlzSetSpecialEffectColor(marker, color[1], color[2], color[3])
-        blast.warningAlpha = SurvivorConfig.bossWarningAlpha
+        blast.warningAlpha = SurvivorConfig.boss.warning.alpha
         BlzSetSpecialEffectAlpha(marker, blast.warningAlpha)
         StartActor(blast)
     end
@@ -206,9 +206,9 @@ do
         -- Arrows along the lane show where the block comes from and where it heads.
         for distance = c.arrowSpacing / 2, warning.length, c.arrowSpacing do
             local px, py = ax + ca * distance, ay + sa * distance
-            local arrow = AddSpecialEffect(SurvivorConfig.dashArrowModel, px, py)
+            local arrow = AddSpecialEffect(SurvivorConfig.dashArrow.model, px, py)
             warning.markers[#warning.markers + 1] = arrow
-            BlzSetSpecialEffectScale(arrow, SurvivorConfig.bossDashArrowScale)
+            BlzSetSpecialEffectScale(arrow, SurvivorConfig.dashArrow.bossScale)
             BlzSetSpecialEffectYaw(arrow, angle)
             BlzSetSpecialEffectZ(arrow, Height(px, py) + 5)
         end
@@ -256,15 +256,15 @@ do
             -- Use the final, arena-clamped route so warnings never point beyond the real dash.
             local dx, dy = self.bx - x, self.by - y
             local direction = Atan2(dy, dx)
-            local count = self.elite and math.max(1, math.floor((self.distance - c.dashArrowOffset) / c.dashArrowSpacing) + 1)
-                or math.max(1, math.ceil(self.distance / c.dashArrowSpacing))
+            local count = self.elite and math.max(1, math.floor((self.distance - c.dashArrow.offset) / c.dashArrow.spacing) + 1)
+                or math.max(1, math.ceil(self.distance / c.dashArrow.spacing))
             for i = 1, count do
-                local distance = self.elite and math.min(self.distance, c.dashArrowOffset + (i - 1) * c.dashArrowSpacing)
+                local distance = self.elite and math.min(self.distance, c.dashArrow.offset + (i - 1) * c.dashArrow.spacing)
                     or self.distance * i / count
                 local px, py = x + dx * distance / self.distance, y + dy * distance / self.distance
-                local arrow = AddSpecialEffect(c.dashArrowModel, px, py)
+                local arrow = AddSpecialEffect(c.dashArrow.model, px, py)
                 self.markers[#self.markers + 1] = arrow
-                BlzSetSpecialEffectScale(arrow, self.elite and c.dashArrowScale or c.bossDashArrowScale)
+                BlzSetSpecialEffectScale(arrow, self.elite and c.dashArrow.scale or c.dashArrow.bossScale)
                 BlzSetSpecialEffectYaw(arrow, direction)
                 BlzSetSpecialEffectZ(arrow, Height(px, py) + 5)
             end
@@ -406,8 +406,8 @@ do
         local x, y, hx, hy = GetUnitX(source), GetUnitY(source), GetUnitX(run.hero), GetUnitY(run.hero)
         local angle = Atan2(hy - y, hx - x)
         local self = {identifier = "hsBossSpecial", kind = kind, source = source, elite = record.elite, ax = x, ay = y, x = x, y = y, z = Height(x, y),
-            damage = SurvivorConfig.bossBlastDamage * SurvivorConfig.stageDamage[stage] * run.difficulty.damage,
-            elapsed = 0, delay = SurvivorConfig.bossBlastDelay, width = config[kind].width,
+            damage = SurvivorConfig.boss.blast.damage * SurvivorConfig.stageDamage[stage] * run.difficulty.damage,
+            elapsed = 0, delay = SurvivorConfig.boss.blast.delay, width = config[kind].width,
             markers = {}, isAnonymous = true, selfInteractions = StepSpecial,
             destroy = function(object) ReleaseSpecial(object); DestroyObject(object) end}
         if record.elite then self.damage, self.delay, self.width = config.elite.damage * record.damageScale, config.elite.delay, config.elite.width end
@@ -428,7 +428,7 @@ do
     -- Boss attack patterns by encounters[stage].pattern: every special above, a targeted
     -- blast on the hero, and the cross of a centre blast with four delayed arms.
     local patterns = {
-        target = function(_, x, y, delay) WarnBossBlast(x, y, SurvivorConfig.bossBlastRadius, delay) end,
+        target = function(_, x, y, delay) WarnBossBlast(x, y, SurvivorConfig.boss.blast.radius, delay) end,
         cross = function(_, x, y, delay)
             local cross = SurvivorConfig.bossSpecials.cross
             WarnBossBlast(x, y, cross.radius, delay)
@@ -453,7 +453,7 @@ do
             local cycle = SurvivorConfig.bossSpecials.cycle
             pattern = cycle[(record.patternCount - 1) % #cycle + 1]
         end
-        local x, y, delay = GetUnitX(run.hero), GetUnitY(run.hero), SurvivorConfig.bossBlastDelay
+        local x, y, delay = GetUnitX(run.hero), GetUnitY(run.hero), SurvivorConfig.boss.blast.delay
         if support and (record.patternCount - 1) % support.every == 0 then
             local cancelled = advantage and advantage.cancelsSupport and Outside.UseAdvantage(stage)
             if not cancelled then record.supportAt = UnitTime(record) + support.delay end

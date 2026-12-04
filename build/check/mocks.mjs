@@ -203,7 +203,7 @@ function SetLocal(fn,key,v) local _,f,i=Up(fn,key); assert(f,"Missing upvalue ".
 -- (the weapon module's Hit, its attached run) hold the same value: reads accept them, a
 -- write needs exactly one cell. Vendor (ALICE) internals keep using Local/SetLocal.
 local internalFiles = {
-    lifecycle = {"AnyasLongNight", "SurvivorSetup"}, progression = {"SurvivorProgression"},
+    lifecycle = {"AnyasLongNight", "SurvivorSetup", "SurvivorStageFlow", "SurvivorRunReport"}, progression = {"SurvivorProgression"},
     debug = {"SurvivorDebugCommands"}, combat = {"SurvivorCombat", "SurvivorCombatWeapons", "SurvivorCombatDelivery", "SurvivorCombatSummons", "SurvivorCombatProfiles", "SurvivorCombatTime", "SurvivorCombatBattlefield"},
     sets = {"SurvivorCombatSets"}, status = {"SurvivorCombatStatus"}, hazards = {"SurvivorCombatHazards"},
     ui = {"SurvivorUI", "SurvivorResultUI", "SurvivorChoiceUI"}, narrative = {"SurvivorNarrativeUI"}, speech = {"SurvivorSpeech"},

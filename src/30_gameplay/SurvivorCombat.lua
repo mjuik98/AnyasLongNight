@@ -15,30 +15,41 @@ do
     local Weapons, Time, Battlefield = SurvivorCombatWeapons, SurvivorCombatTime, SurvivorCombatBattlefield
     local Delivery, Summons, Profiles = SurvivorCombatDelivery, SurvivorCombatSummons, SurvivorCombatProfiles
     local Ledger = SurvivorCombatLedger
+    -- The one list of extracted combat modules. Each entry is wired by what it defines:
+    -- Attach(run) always; Bind(primitives) at load; NewState() fills run[state] in every
+    -- NewRun; BeginStage(elapsed) resets that state per stage. Adding a module is one row.
+    local modules = {
+        {module = Ledger, state = "damageTotals"}, {module = Time, state = "timeStop"},
+        {module = Battlefield}, {module = Delivery}, {module = Summons, state = "summons"},
+        {module = Profiles}, {module = Weapons, state = "casts"}, {module = Status, state = "status"},
+        {module = Sets, state = "sets"}, {module = Hazards}, {module = Supplies, state = "supplies"},
+        {module = Hero, state = "survival"}, {module = Enemies},
+    }
+    for _, entry in ipairs(modules) do
+        local module = entry.module
+        assert(type(module) == "table" and type(module.Attach) == "function", "Combat module without Attach")
+        assert((entry.state ~= nil) == (type(module.NewState) == "function"), "Combat module state key and NewState must match")
+        assert(module.BeginStage == nil or entry.state ~= nil, "Combat module BeginStage needs run state")
+    end
     local UnitTimeStopped, SetUnitPause, HostileStopped = Time.UnitTimeStopped, Time.SetUnitPause, Time.HostileStopped
     local ObjectTimeScale, TrackHostile = Time.ObjectTimeScale, Time.TrackHostile
     -- Everything combat asks of the layers above it: presentation (alerts, cues, lines and
     -- screen effects), the expedition's risk and advantage state, and the loadout's stat
     -- displays. Those modules load after combat, so each call is late-bound; the optional
     -- presentation hooks (time-stop filter, hit vignette, stat displays) are skipped when absent.
-    local outside = {
-        Alert = function(...) return SurvivorUI.Alert(...) end,
-        Cue = function(...) return SurvivorUI.Cue(...) end,
-        Say = function(...) return SurvivorUI.Say(...) end,
-        HitFlash = function(...) if SurvivorUI.HitFlash then return SurvivorUI.HitFlash(...) end end,
-        TimeStopFilter = function(...) if SurvivorUI.SetTimeStopFilter then return SurvivorUI.SetTimeStopFilter(...) end end,
-        RefreshStatDisplays = function()
-            if SurvivorNativeLoadout and SurvivorNativeLoadout.RefreshStatDisplays then SurvivorNativeLoadout.RefreshStatDisplays() end
-        end,
-        RiskActive = function() return SurvivorExpedition.RiskActive() end,
-        UseAdvantage = function(stage) return SurvivorExpedition.UseAdvantage(stage) end,
-    }
+    local outside = SurvivorUtil.LatePorts({
+        Alert = {"SurvivorUI", "Alert"}, Cue = {"SurvivorUI", "Cue"}, Say = {"SurvivorUI", "Say"},
+        HitFlash = {"SurvivorUI", "HitFlash", optional = true},
+        TimeStopFilter = {"SurvivorUI", "SetTimeStopFilter", optional = true},
+        RefreshStatDisplays = {"SurvivorNativeLoadout", "RefreshStatDisplays", optional = true},
+        RiskActive = {"SurvivorExpedition", "RiskActive"}, UseAdvantage = {"SurvivorExpedition", "UseAdvantage"},
+    })
     -- Everything one run owns lives in this table: Init fills it, Cleanup drops it for a
     -- fresh NewRun(), and BeginStage resets its stage fields. The extracted combat modules
     -- attach to the same table and keep their own state in one sub-table each, made by
     -- that module's NewState(), so a new field needs no second reset list.
     local function NewRun()
-        return {
+        local state = {
             hero = nil, stats = nil, bounds = nil, difficulty = SurvivorConfig.difficulties.normal,
             onKill = nil, onDeath = nil, onBonus = nil, -- The run owner's hooks (Init).
             damageTrigger = nil, deathTrigger = nil, bonusPickupTrigger = nil, queryGroup = nil,
@@ -48,14 +59,15 @@ do
             frozen = false, inventoryFrozen = false, inventoryVitals = nil, warningUntil = 0, friendlyWarning = false,
             -- Hit pipeline flags for nested secondary/tag hits.
             hitSecondary = false, tagSecondary = false,
-            -- Each extracted module's own state: weapon clocks and the shatter cooldown (casts),
-            -- live summons per weapon (summons), breakable supplies (supplies), time stop
-            -- (timeStop), shadow escape, ward and damage log (survival), set counters (sets)
-            -- and status unit lists (status).
-            damageTotals = Ledger.NewState(), -- The damage ledger (SurvivorCombatLedger).
-            casts = Weapons.NewState(), summons = Summons.NewState(), supplies = Supplies.NewState(), timeStop = Time.NewState(),
-            survival = Hero.NewState(), sets = Sets.NewState(), status = Status.NewState(),
         }
+        -- Each extracted module's own state (see modules): the damage ledger (damageTotals),
+        -- weapon clocks and the shatter cooldown (casts), live summons per weapon (summons),
+        -- breakable supplies (supplies), time stop (timeStop), shadow escape, ward and damage
+        -- log (survival), set counters (sets) and status unit lists (status).
+        for _, entry in ipairs(modules) do
+            if entry.state then state[entry.state] = entry.module.NewState() end
+        end
+        return state
     end
     local run = NewRun()
     -- run.units[u]: one record per unit combat owns. Records have no constructor of their
@@ -179,8 +191,8 @@ do
     end
     local function ImpactPoint(target)
         local x, y = GetUnitX(target), GetUnitY(target)
-        local offset = SurvivorConfig.missileImpactHeightByType[GetUnitTypeId(target)]
-            or SurvivorConfig.missileImpactHeight
+        local offset = SurvivorConfig.missile.impactHeightByType[GetUnitTypeId(target)]
+            or SurvivorConfig.missile.impactHeight
         return x, y, Height(x, y) + GetUnitFlyHeight(target) + offset
     end
     local function FaceMissile(missile, dx, dy, dz)
@@ -426,9 +438,10 @@ do
         return run.enemyCount, count, visuals
     end
     -- The extracted modules that keep stage-scoped state each reset their own sub-table.
-    local stageModules = {Ledger, Weapons, Supplies, Sets, Hero}
     local function BeginModuleStages(elapsed)
-        for _, module in ipairs(stageModules) do module.BeginStage(elapsed) end
+        for _, entry in ipairs(modules) do
+            if entry.module.BeginStage then entry.module.BeginStage(elapsed) end
+        end
     end
     function SurvivorCombat.BeginStage(index, elapsed)
         assert(Alive(run.hero) and index >= 1 and index <= SurvivorConfig.stages, "Invalid stage transition")
@@ -446,19 +459,7 @@ do
     end
     -- The extracted modules work on the current run table (records, objects, stats).
     local function AttachModules()
-        Ledger.Attach(run)
-        Time.Attach(run)
-        Battlefield.Attach(run)
-        Delivery.Attach(run)
-        Summons.Attach(run)
-        Profiles.Attach(run)
-        Weapons.Attach(run)
-        Status.Attach(run)
-        Sets.Attach(run)
-        Hazards.Attach(run)
-        Supplies.Attach(run)
-        Hero.Attach(run)
-        Enemies.Attach(run)
+        for _, entry in ipairs(modules) do entry.module.Attach(run) end
     end
     function SurvivorCombat.Cleanup()
         local errors = {}
@@ -594,17 +595,9 @@ do
         -- Friendly effects dim while any warning is pending.
         ExtendWarning = function(untilTime) run.warningUntil = math.max(run.warningUntil, untilTime) end,
     }
-    Time.Bind(primitives)
-    Delivery.Bind(primitives)
-    Summons.Bind(primitives)
-    Profiles.Bind(primitives)
-    Weapons.Bind(primitives)
-    Status.Bind(primitives)
-    Sets.Bind(primitives)
-    Hazards.Bind(primitives)
-    Supplies.Bind(primitives)
-    Hero.Bind(primitives)
-    Enemies.Bind(primitives)
+    for _, entry in ipairs(modules) do
+        if entry.module.Bind then entry.module.Bind(primitives) end
+    end
     -- Attach the initial empty run at load: the first Start cleans up before any Init.
     AttachModules()
     -- Public combat API served by the extracted modules.

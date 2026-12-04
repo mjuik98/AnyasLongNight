@@ -4,6 +4,7 @@
 -- receives a choice through the actions SurvivorUI.Init was given.
 SurvivorChoiceUI = {}
 do
+    local T = SurvivorStageData.texts.ui.choice
     local cards = {}
     local choosing, gearCallback = false, nil
     local heading, note, rerollCounter, rerollPips = nil, nil, nil, {}
@@ -211,9 +212,9 @@ do
             BindActionFeedback(cards[i], "available", button, nil, nil,
                 "HSCardHover" .. i, {255, 220, 105}, nil)
             BindActionFeedback(cards[i], "rerollAvailable", reroll, rerollFrame, cards[i].rerollText,
-                "HSRerollHover" .. i, {255, 220, 105}, "|cffffdc69이 후보를 다시 추첨|r\n리롤 기회 1회를 사용합니다.")
+                "HSRerollHover" .. i, {255, 220, 105}, T.rerollHover)
             BindActionFeedback(cards[i], "excludeAvailable", exclude, excludeFrame, cards[i].excludeText,
-                "HSExcludeHover" .. i, {255, 165, 75}, "|cffffa54b이번 판에서 제외|r\n다시 등장하지 않습니다.")
+                "HSExcludeHover" .. i, {255, 165, 75}, T.excludeHover)
             Bind(button, FRAMEEVENT_CONTROL_CLICK, function()
                 if gearCallback and cards[slot].available then
                     ResetActionFeedback()
@@ -262,8 +263,8 @@ do
         SetRerollsVisible(false)
         BlzFrameSetVisible(heading, true)
         BlzFrameSetVisible(note, true)
-        BlzFrameSetText(heading, "|cffffcc00" .. (title or string.format("경로 확보 %d/%d · 회수한 장비 중 하나 선택", stage, SurvivorConfig.stages)) .. "|r")
-        BlzFrameSetText(note, "보유 무기 연계·장비 교체 후보 우선 · 선택한 장비는 확장 인벤토리에서 장착")
+        BlzFrameSetText(heading, "|cffffcc00" .. (title or string.format(T.gearHeading, stage, SurvivorConfig.stages)) .. "|r")
+        BlzFrameSetText(note, T.gearNote)
         for i = 1, 3 do
             local card, entry = cards[i], SurvivorEquipment.Get(offers[i])
             card.available, card.rerollAvailable, card.excludeAvailable = entry ~= nil, false, false
@@ -279,7 +280,7 @@ do
                 BlzFrameSetText(card.title, SurvivorEquipment.Name(entry.id))
                 BlzFrameSetText(card.description, summary .. "\n" .. entry.description)
                 BlzFrameSetText(card.preview, setSummary)
-                BlzFrameSetText(card.hint, "클릭하여 장비 획득")
+                BlzFrameSetText(card.hint, T.gearHint)
             end
         end
         gearCallback = callback
@@ -296,15 +297,15 @@ do
         DisplayDamageBoard(false)
         BlzFrameSetVisible(heading, true)
         BlzFrameSetVisible(note, true)
-        local full = #build.weapons >= SurvivorConfig.weaponSlots and " · 신규 무기 획득 불가" or ""
-        BlzFrameSetText(heading, string.format("|cffffcc00레벨 %d · 무기 %d/%d · 장신구 %d/%d%s|r",
+        local full = #build.weapons >= SurvivorConfig.weaponSlots and T.weaponsFull or ""
+        BlzFrameSetText(heading, string.format(T.heading,
             rewardLevel, #build.weapons, SurvivorConfig.weaponSlots, #build.trinkets, SurvivorConfig.trinketSlots, full))
-        local extra = remaining > 0 and (" · 이후 선택 " .. remaining .. "회") or ""
-        if not build.evolutionOffer then extra = extra .. " · 강화·신규 후보 각 1장 보장" end
-        if build.evolutionOffer then extra = extra .. " · 최고 레벨 무기 진화" end
-        BlzFrameSetText(note, "제외: 새 후보·진화만 · 이번 판 재등장 없음" .. extra)
+        local extra = remaining > 0 and string.format(T.remaining, remaining) or ""
+        if not build.evolutionOffer then extra = extra .. T.guaranteed end
+        if build.evolutionOffer then extra = extra .. T.evolution end
+        BlzFrameSetText(note, T.note .. extra)
         SetRerollsVisible(true)
-        BlzFrameSetText(rerollCounter, string.format("|cffffcc00리롤 %d/%d · 제외 %d/%d|r", rerollsRemaining, SurvivorConfig.rerollCapacity, build.excludesRemaining, SurvivorConfig.excludesPerRun))
+        BlzFrameSetText(rerollCounter, string.format(T.counter, rerollsRemaining, SurvivorConfig.rerollCapacity, build.excludesRemaining, SurvivorConfig.excludesPerRun))
         for i, pip in ipairs(rerollPips) do
             BlzFrameSetAlpha(pip, i <= rerollsRemaining and 255 or 45)
         end
@@ -320,10 +321,10 @@ do
             BlzFrameSetVisible(card.excludeFrame, id ~= nil)
             BlzFrameSetEnable(card.exclude, card.excludeAvailable)
             BlzFrameSetAlpha(card.excludeFrame, card.excludeAvailable and 255 or 100)
-            BlzFrameSetText(card.excludeText, card.excludeAvailable and ("제외 (" .. build.excludesRemaining .. ")") or "제외 불가")
+            BlzFrameSetText(card.excludeText, card.excludeAvailable and string.format(T.exclude, build.excludesRemaining) or T.excludeUnavailable)
             BlzFrameSetEnable(card.reroll, card.rerollAvailable)
             BlzFrameSetAlpha(card.rerollFrame, card.rerollAvailable and 255 or 120)
-            BlzFrameSetText(card.rerollText, card.rerollAvailable and ("리롤 (" .. rerollsRemaining .. ")") or rerollsRemaining <= 0 and "횟수 소진" or "후보 없음")
+            BlzFrameSetText(card.rerollText, card.rerollAvailable and string.format(T.reroll, rerollsRemaining) or rerollsRemaining <= 0 and T.rerollsSpent or T.rerollUnavailable)
             if id ~= nil then
                 local augment = SurvivorAugments.Get(id)
                 BlzFrameClearAllPoints(card.frame)
@@ -332,15 +333,15 @@ do
                 local upgrade = augment.kind == "weapon" and SurvivorAugments.Level(build, id) > 0
                 LayoutCardText(card, augment.kind == "evolution", false, upgrade)
                 BlzFrameSetTexture(card.icon, augment.icon, 0, true)
-                local kind = weapon and (augment.kind == "evolution" and "[무기 진화]" or "[무기]")
-                    or augment.kind == "trinket" and "[장신구]" or "[회복]"
+                local kind = weapon and (augment.kind == "evolution" and T.kinds.evolution or T.kinds.weapon)
+                    or augment.kind == "trinket" and T.kinds.trinket or T.kinds.recovery
                 local color = weapon and "|cffffd77d" or "|cff8adbe8"
                 BlzFrameSetText(card.title, color .. kind .. "|r\n"
                     .. (augment.element and (SurvivorAugments.ElementTag(augment.element) .. " ") or "") .. color .. augment.name .. "|r")
                 BlzFrameSetText(card.description, SurvivorAugmentsText.ChoiceLabel(id, build) .. "\n"
                     .. (upgrade and SurvivorAugments.WeaponTags(id) or SurvivorAugments.Description(id)))
-                BlzFrameSetText(card.preview, augment.kind == "evolution" and "진화 선택 후 변경 불가" or SurvivorAugmentsText.Preview(id, build))
-                BlzFrameSetText(card.hint, "클릭하여 선택")
+                BlzFrameSetText(card.preview, augment.kind == "evolution" and T.evolutionFinal or SurvivorAugmentsText.Preview(id, build))
+                BlzFrameSetText(card.hint, T.hint)
             end
         end
         choosing = true

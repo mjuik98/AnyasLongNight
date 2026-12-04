@@ -20,6 +20,31 @@ do
     function SurvivorUtil.IsLocalPlayer()
         return GetLocalPlayer() == SurvivorUtil.Owner()
     end
+    -- The one way a module calls a module that loads after it (or that a test replaces):
+    -- each port resolves Module.Function at call time. spec maps a port name to
+    -- {"Module", "Function"}; optional = true makes an absent module or function a no-op
+    -- returning nil instead of an error; a function value is kept as written (a composite).
+    function SurvivorUtil.LatePorts(spec)
+        local ports = {}
+        for name, target in pairs(spec) do
+            if type(target) == "function" then
+                ports[name] = target
+            else
+                local moduleName, functionName, optional = target[1], target[2], target.optional == true
+                assert(type(moduleName) == "string" and type(functionName) == "string", "Invalid late port " .. tostring(name))
+                ports[name] = function(...)
+                    local module = _G[moduleName]
+                    local call = module and module[functionName]
+                    if call == nil then
+                        if optional then return nil end
+                        error("Missing late-bound " .. moduleName .. "." .. functionName, 2)
+                    end
+                    return call(...)
+                end
+            end
+        end
+        return ports
+    end
     -- Frame lookups can return nil, 0 or a released handle.
     function SurvivorUtil.ValidFrame(frame)
         return frame ~= nil and frame ~= 0 and GetHandleId(frame) ~= 0

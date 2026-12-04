@@ -51,5 +51,7 @@
   "src/30_gameplay/SurvivorProgression.lua",
   "src/30_gameplay/SurvivorStagePacing.lua",
   "src/30_gameplay/SurvivorDebugCommands.lua",
+  "src/30_gameplay/SurvivorRunReport.lua",
+  "src/30_gameplay/SurvivorStageFlow.lua",
   "src/00_bootstrap/AnyasLongNight.lua"
 ]

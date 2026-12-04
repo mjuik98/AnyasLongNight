@@ -31,11 +31,9 @@ do
     local run = NewRun()
     -- Presentation the expedition asks of the UI, which loads later: late-bound, so a
     -- missing or failing UI stays inside SurvivorUtil.Present.
-    local outside = {
-        Notify = function(...) return SurvivorUI.Notify(...) end,
-        Say = function(...) return SurvivorUI.Say(...) end,
-        Cue = function(...) return SurvivorUI.Cue(...) end,
-    }
+    local outside = SurvivorUtil.LatePorts({
+        Notify = {"SurvivorUI", "Notify"}, Say = {"SurvivorUI", "Say"}, Cue = {"SurvivorUI", "Cue"},
+    })
     local function Near(unit, point, radius)
         return (GetUnitX(unit) - point.x)^2 + (GetUnitY(unit) - point.y)^2 <= radius^2
     end

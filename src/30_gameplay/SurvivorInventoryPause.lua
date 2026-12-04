@@ -52,7 +52,7 @@ do
         end
         -- Bag observation updates equipment metadata, so it runs on every client.
         -- The local renderer receives this revision instead of observing again.
-        if revision == nil and SurvivorEquipment.UIRevision then revision = SurvivorEquipment.UIRevision() end
+        if revision == nil and SurvivorEquipment.ObserveBagRevision then revision = SurvivorEquipment.ObserveBagRevision() end
         if SurvivorUtil.IsLocalPlayer() then
             local open, _, bagOpen, detailsOpen = ReadLocalPanels()
             SurvivorUI.SetRestInventoryVisible(open)

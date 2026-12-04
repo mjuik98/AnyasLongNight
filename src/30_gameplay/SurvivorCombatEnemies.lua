@@ -101,13 +101,13 @@ do
         run.enemyCount = run.enemyCount + 1
         SetUnitCreepGuard(enemy, false)
         RemoveGuardPosition(enemy)
-        local life = (isBoss and c.bossLife or (profile and profile.life or c.enemyLife * encounter.meleeLife)
-            * (elite and c.eliteLifeMultiplier or 1)) * scaling.life * run.difficulty.life
+        local life = (isBoss and c.boss.life or (profile and profile.life or c.meleeEnemy.life * encounter.meleeLife)
+            * (elite and c.elite.lifeMultiplier or 1)) * scaling.life * run.difficulty.life
         -- Stage/profile multipliers produce reals; the max-HP native requires an integer.
         life = math.max(1, math.floor(life + 0.5))
         BlzSetUnitMaxHP(enemy, life)
         SetWidgetLife(enemy, life)
-        BlzSetUnitBaseDamage(enemy, math.floor((isBoss and c.bossDamage or c.enemyDamage * (elite and c.eliteDamageMultiplier or 1)) * run.units[enemy].damageScale), 0)
+        BlzSetUnitBaseDamage(enemy, math.floor((isBoss and c.boss.damage or c.meleeEnemy.damage * (elite and c.elite.damageMultiplier or 1)) * run.units[enemy].damageScale), 0)
         if not profile then
             -- Native melee swings and Lua ranged shots each use their own cooldown source.
             local cooldown = BlzGetUnitAttackCooldown(enemy, 0)
@@ -144,7 +144,7 @@ do
         end
         run.units[enemy].baseColor = {color[1], color[2], color[3], 255}
         Status.Color(enemy, run.units[enemy])
-        SetUnitMoveSpeed(enemy, math.min(330, (isBoss and c.bossMoveSpeed or profile and profile.speed or c.enemyMoveSpeed * encounter.meleeSpeed)
+        SetUnitMoveSpeed(enemy, math.min(330, (isBoss and c.boss.moveSpeed or profile and profile.speed or c.meleeEnemy.speed * encounter.meleeSpeed)
             * scaling.moveSpeed * run.difficulty.moveSpeed))
         run.units[enemy].baseSpeed = GetUnitMoveSpeed(enemy)
         ALICE_AddIdentifier(enemy, "hsEnemy", "unit")
@@ -265,7 +265,7 @@ do
                     if record.boss and clock >= record.nextBlast then
                         local enrage = SurvivorConfig.encounters[run.stage].enrage
                         local enraged = enrage and GetWidgetLife(u) <= BlzGetUnitMaxHP(u) * enrage.life
-                        record.nextBlast = clock + (enraged and enrage.blastInterval or SurvivorConfig.bossBlastInterval) / record.attackSpeed
+                        record.nextBlast = clock + (enraged and enrage.blastInterval or SurvivorConfig.boss.blast.interval) / record.attackSpeed
                         Hazards.BossPattern(record)
                     end
                     if record.boss and record.supportAt and clock >= record.supportAt then
@@ -279,7 +279,7 @@ do
         for _, u in ipairs(rushHits) do
             local record = run.units[u]
             if record and Enemy(u) then
-                HurtHero(u, SurvivorConfig.enemyDamage * record.damageScale * SurvivorConfig.swarmRush.damage,
+                HurtHero(u, SurvivorConfig.meleeEnemy.damage * record.damageScale * SurvivorConfig.swarmRush.damage,
                     SurvivorConfig.swarmRush.name, SurvivorConfig.swarmRush.hint)
                 if not RunSession.IsRunning() or not Alive(run.hero) then return end
             end

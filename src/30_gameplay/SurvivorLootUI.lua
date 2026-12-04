@@ -1,6 +1,7 @@
 -- Small solo loot controls; native inventory remains responsible for equipment.
 SurvivorLootUI = {}
 do
+    local T = SurvivorStageData.texts.ui.loot
     local root, modeButton, manageButton, panel, status, confirm, cancel, previous, following
     local pendingNotice, lastPending
     local rows, triggers = {}, {}
@@ -71,8 +72,8 @@ do
         pendingNotice = Text(root, "HSPendingRewards", 0.28, 0.025, 0, 0.026)
         BlzFrameSetScale(pendingNotice, 0.85)
         BlzFrameSetVisible(pendingNotice, false)
-        modeButton = Button(root, 810, 0.14, 0, 0, "줍기: 전체", function() SurvivorEquipment.CyclePickup(); preview = nil end)
-        manageButton = Button(root, 811, 0.14, 0.14, 0, "가방 정리", function()
+        modeButton = Button(root, 810, 0.14, 0, 0, T.pickupAll, function() SurvivorEquipment.CyclePickup(); preview = nil end)
+        manageButton = Button(root, 811, 0.14, 0.14, 0, T.manage, function()
             if CanManage() then expanded, preview = not expanded, nil end
         end)
         panel = BlzCreateFrame("QuestButtonBaseTemplate", root, 0, 812)
@@ -80,7 +81,7 @@ do
         BlzFrameSetSize(panel, 0.28, 0.322)
         BlzFrameSetPoint(panel, FRAMEPOINT_TOPLEFT, root, FRAMEPOINT_BOTTOMLEFT, 0, -0.003)
         local label = Text(panel, "HSLootHelp", 0.258, 0.04, 0.011, -0.008)
-        BlzFrameSetText(label, "가방 장비 클릭: 보관 잠금 / 해제\n장착·잠금 장비는 삭제되지 않습니다.")
+        BlzFrameSetText(label, T.help)
         BlzFrameSetScale(label, 0.85)
         for i = 1, 6 do
             local row = {}
@@ -92,29 +93,29 @@ do
                 if entry then SurvivorEquipment.ToggleLock(entry.item); preview = nil end
             end)
         end
-        previous = Button(panel, 840, 0.055, 0.014, -0.203, "이전", function()
+        previous = Button(panel, 840, 0.055, 0.014, -0.203, T.previous, function()
             if CanManage() then local _, shown = SharedPage(); page, preview = math.max(1, shown - 1), nil end
         end)
-        following = Button(panel, 841, 0.055, 0.211, -0.203, "다음", function()
+        following = Button(panel, 841, 0.055, 0.211, -0.203, T.following, function()
             if CanManage() then
                 local list, shown = SharedPage()
                 page, preview = math.min(shown + 1, math.max(1, math.ceil(#list / 6))), nil
             end
         end)
         status = Text(panel, "HSLootStatus", 0.14, 0.025, 0.07, -0.203)
-        Button(panel, 842, 0.126, 0.014, -0.230, "일반 정리", function()
+        Button(panel, 842, 0.126, 0.014, -0.230, T.common, function()
             if CanManage() and expanded then preview = SurvivorEquipment.PreviewCleanup("common") end
         end)
-        Button(panel, 843, 0.126, 0.14, -0.230, "중복 정리", function()
+        Button(panel, 843, 0.126, 0.14, -0.230, T.duplicate, function()
             if CanManage() and expanded then preview = SurvivorEquipment.PreviewCleanup("duplicate") end
         end)
-        familyButton = Button(panel, 846, 0.126, 0.014, -0.258, "보존", function()
+        familyButton = Button(panel, 846, 0.126, 0.014, -0.258, T.keep, function()
             if CanManage() and expanded then
                 familyIndex = familyIndex % #SurvivorEquipment.CleanupFamilies() + 1
                 preview = nil
             end
         end)
-        Button(panel, 847, 0.126, 0.14, -0.258, "나머지 정리", function()
+        Button(panel, 847, 0.126, 0.14, -0.258, T.others, function()
             if CanManage() and expanded then
                 preview = SurvivorEquipment.PreviewCleanup("family", KeepFamily())
             end
@@ -122,7 +123,7 @@ do
         confirm = Button(panel, 844, 0.18, 0.014, -0.286, "", function()
             if CanManage() and expanded and preview then SurvivorEquipment.ConfirmCleanup(preview); preview = nil end
         end)
-        cancel = Button(panel, 845, 0.07, 0.196, -0.286, "취소", function() preview = nil end)
+        cancel = Button(panel, 845, 0.07, 0.196, -0.286, T.cancel, function() preview = nil end)
         SurvivorLootUI.Reset()
     end
     -- localOnly: called from a GetLocalPlayer block, so never observe shared bag state.
@@ -131,11 +132,11 @@ do
         local state = RunSession.GetState()
         local sharedActive = not SharedModalVisible() and (state == "RUNNING" or state == "INVENTORY" or state == "STAGE_CLEAR")
         local active = sharedActive and not nativeDetailsVisible
-        -- UIRevision observes native bag transactions and mutates shared metadata, so
+        -- ObserveBagRevision observes native bag transactions and mutates shared metadata, so
         -- decide it from synchronized state only, never from the local details panel.
         local revision = observedRevision
-        if sharedActive and revision == nil and not localOnly and SurvivorEquipment.UIRevision then
-            revision = SurvivorEquipment.UIRevision()
+        if sharedActive and revision == nil and not localOnly and SurvivorEquipment.ObserveBagRevision then
+            revision = SurvivorEquipment.ObserveBagRevision()
         end
         local manage = ShowsManage()
         local view = tostring(active) .. ":" .. tostring(manage) .. ":" .. tostring(expanded) .. ":" .. tostring(inventoryOpen)
@@ -148,21 +149,21 @@ do
         Set(panel, "visible", manage and expanded)
         if not active then return end
         -- A local caller without a synchronized revision redraws the last one it saw.
-        if revision == nil and localOnly and SurvivorEquipment.UIRevision then revision = lastRevision end
+        if revision == nil and localOnly and SurvivorEquipment.ObserveBagRevision then revision = lastRevision end
         local changed = revision == nil or revision ~= lastRevision
         local pending = changed and SurvivorEquipment.PendingRewardCount() or lastPending or 0
         Set(pendingNotice, "visible", pending > 0)
         if lastPending ~= pending then
             lastPending = pending
-            Set(pendingNotice, "text", string.format("|cffffcc00미수령 보상 %d개 · 자동 소멸 없음|r", pending))
+            Set(pendingNotice, "text", string.format(T.pending, pending))
         end
-        Set(modeButton, "text", "줍기: " .. SurvivorEquipment.PickupMode())
+        Set(modeButton, "text", string.format(T.pickup, SurvivorEquipment.PickupMode()))
         if changed then
             bagList = nil
             lastRevision = revision
         end
         if not manage or not expanded then return end
-        Set(familyButton, "text", "보존: " .. SurvivorEquipment.FamilyLabel(KeepFamily()))
+        Set(familyButton, "text", string.format(T.keepFamily, SurvivorEquipment.FamilyLabel(KeepFamily())))
         if not bagList then
             -- Rendering can run in the local inventory observer; never observe shared bag state here.
             bagList, bagCount, bagCapacity = SurvivorEquipment.ReadBagEntries()
@@ -172,18 +173,18 @@ do
         local list = bagList
         local pages = math.max(1, math.ceil(#list / 6))
         local shown = math.min(page, pages) -- Display clamp only; clicks own the shared page.
-        Set(status, "text", string.format("%d/%d쪽 · %d/%d칸", shown, pages, bagCount, bagCapacity))
+        Set(status, "text", string.format(T.status, shown, pages, bagCount, bagCapacity))
         Set(previous, "enabled", shown > 1)
         Set(following, "enabled", shown < pages)
         for i, row in ipairs(rows) do
             local entry = list[(shown - 1) * 6 + i]
             Set(row.frame, "visible", entry ~= nil)
-            if entry then Set(row.frame, "text", (entry.locked and "[잠금] " or "[보관] ") .. SurvivorEquipment.Name(entry.id)) end
+            if entry then Set(row.frame, "text", (entry.locked and T.locked or T.stored) .. SurvivorEquipment.Name(entry.id)) end
         end
         Set(confirm, "visible", preview ~= nil)
         Set(cancel, "visible", preview ~= nil)
         if preview then
-            Set(confirm, "text", string.format("%s %d개 삭제", preview.kind == "family" and (SurvivorEquipment.FamilyLabel(preview.keepFamily) .. " 외") or preview.kind == "common" and "일반" or "중복", #preview.items))
+            Set(confirm, "text", string.format(T.confirm, preview.kind == "family" and string.format(T.kinds.family, SurvivorEquipment.FamilyLabel(preview.keepFamily)) or preview.kind == "common" and T.kinds.common or T.kinds.duplicate, #preview.items))
             Set(confirm, "enabled", #preview.items > 0)
         end
     end

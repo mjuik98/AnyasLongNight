@@ -1505,7 +1505,7 @@ local revision,locked,pending,mode=1,false,1,'전체'
 bagReads,observedReads,pendingReads,lootWrites,expeditionUpdates=0,0,0,0,0
 SurvivorUI={IsNarrativeVisible=function()return narrative==true end,UpdateExpedition=function()expeditionUpdates=expeditionUpdates+1 end}
 SurvivorEquipment={
-    UIRevision=function()return revision end,
+    ObserveBagRevision=function()return revision end,
     PendingRewardCount=function()pendingReads=pendingReads+1;return pending end,
     PickupMode=function()return mode end,
     CyclePickup=function()mode='끔';revision=revision+1 end,
@@ -1552,12 +1552,12 @@ SurvivorLootUI.SetInventoryVisible(false)
 assert(not SurvivorLootUI.IsExpanded() and not frames.ScriptDialogButton811.visible and not frames.QuestButtonBaseTemplate812.visible)
 -- A synchronized refresh observes shared bag state on every client, even where the
 -- local details panel hides the loot UI; the local observer never observes.
-local uiObservations,uiRevision=0,SurvivorEquipment.UIRevision
-SurvivorEquipment.UIRevision=function()uiObservations=uiObservations+1;return uiRevision()end
+local uiObservations,uiRevision=0,SurvivorEquipment.ObserveBagRevision
+SurvivorEquipment.ObserveBagRevision=function()uiObservations=uiObservations+1;return uiRevision()end
 SurvivorLootUI.SetInventoryVisible(false,nil,true);assert(uiObservations==0)
 SurvivorLootUI.Refresh();assert(uiObservations==1 and not frames.HSLootRoot.visible,
     'The local details panel cannot skip a synchronized observation')
-SurvivorEquipment.UIRevision=uiRevision
+SurvivorEquipment.ObserveBagRevision=uiRevision
 SurvivorLootUI.Reset();assert(not frames.HSLootRoot.visible)
 `);
 
@@ -1578,12 +1578,12 @@ local before=Internal('equipment','uiRevision')
 SurvivorLootUI.SetInventoryVisible(true)
 assert(Internal('equipment','uiRevision')==before,'A local render without a revision must not observe the shared bag')
 -- Like InventoryPause.Tick: observe on every client, then pass the revision to the local renderer.
-SurvivorLootUI.SetInventoryVisible(true,SurvivorEquipment.UIRevision())
+SurvivorLootUI.SetInventoryVisible(true,SurvivorEquipment.ObserveBagRevision())
 assert(frames.ScriptDialogButton821.text:find('빛바랜 목걸이') and not frames.ScriptDialogButton821.text:find('잠금'),
     'The native bag observer invalidates rows even without an event callback')
 assert(SurvivorEquipment.ClaimReward('Hs04'));SurvivorLootUI.Refresh()
 assert(frames.HSPendingRewards.visible and frames.HSPendingRewards.text:find('1개'))
-hero.bag[1]=nil;SurvivorEquipment.CollectRest();SurvivorLootUI.SetInventoryVisible(true,SurvivorEquipment.UIRevision())
+hero.bag[1]=nil;SurvivorEquipment.CollectRest();SurvivorLootUI.SetInventoryVisible(true,SurvivorEquipment.ObserveBagRevision())
 assert(not frames.HSPendingRewards.visible and frames.ScriptDialogButton821.text:find(SurvivorEquipment.Name('Hs04')),
     'Collecting the protected reward updates both its notice and bag row')
 SurvivorLootUI.Reset();SurvivorEquipment.Cleanup()
@@ -1599,7 +1599,7 @@ freezes,collections=0,0
 SurvivorCombat={MaintainInventoryPause=function()freezes=freezes+1 end,IsClearing=function()return false end}
 SurvivorNativeLoadout={Refresh=function()end}
 SurvivorEquipment={Reconcile=function()collections=collections+1 end,CollectRest=function()collections=collections+1 end,
-    UIRevision=function()observations=observations+1;return observations end}
+    ObserveBagRevision=function()observations=observations+1;return observations end}
 SurvivorUI={SetRestInventoryVisible=function()end}
 SurvivorLootUI={Init=function()end,Reset=function()end,SetInventoryVisible=function(open,revision)
     assert(localPlayer==0 and revision==observations,'Render the already observed shared revision only on the local client')
@@ -1876,7 +1876,7 @@ SurvivorExpedition.BeginStage=function(unit,index)expeditionHero,expeditionStage
 SurvivorExpedition.SetPaused=function(value)expeditionPaused=value end
 SurvivorExpedition.Step=function()expeditionSteps=(expeditionSteps or 0)+1 end
 SurvivorEquipment={Init=function()end,Cleanup=function()end,Reconcile=function()return false,1 end,
-    CollectRest=function()return false,1 end,UIRevision=function()return 1 end,Step=function()end,
+    CollectRest=function()return false,1 end,ObserveBagRevision=function()return 1 end,Step=function()end,
     SetStage=function(index)equipmentStage=index end,CarryGroundToStage=function()carriedStages=(carriedStages or 0)+1 end}
 SurvivorLootUI={Init=function()end,Reset=function()end,SetInventoryVisible=function()end,Refresh=function()end,
     IsExpanded=function()return false end}

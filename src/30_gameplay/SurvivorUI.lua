@@ -7,6 +7,7 @@
 -- share, the combat HUD and the speech timer.
 SurvivorUI = {}
 do
+    local T = SurvivorStageData.texts.ui.hud
     local Board, NativeHUD, Speech, Narrative = SurvivorDamageBoard, SurvivorNativeHUD, SurvivorSpeech, SurvivorNarrativeUI
     local Result, Choice = SurvivorResultUI, SurvivorChoiceUI
     local StopIntro = Narrative.Stop
@@ -24,15 +25,13 @@ do
     local speechTimer, speechTimerPaused
     -- The panels that load after this module (loot controls, setup screen, native loadout),
     -- late-bound in this one place. The bound UI modules reach them only through Bind.
-    local later = {
-        RefreshLoot = function() if SurvivorLootUI then SurvivorLootUI.Refresh() end end,
-        LootExpanded = function() return SurvivorLootUI ~= nil and SurvivorLootUI.IsExpanded() end,
-        HideSetup = function() if SurvivorSetupUI then SurvivorSetupUI.Hide() end end,
+    local later = SurvivorUtil.LatePorts({
+        RefreshLoot = {"SurvivorLootUI", "Refresh", optional = true},
+        LootExpanded = {"SurvivorLootUI", "IsExpanded", optional = true},
+        HideSetup = {"SurvivorSetupUI", "Hide", optional = true},
         -- available, granted, pending talent points; nil before the loadout module exists.
-        TalentStatus = function()
-            if SurvivorNativeLoadout and SurvivorNativeLoadout.TalentStatus then return SurvivorNativeLoadout.TalentStatus() end
-        end,
-    }
+        TalentStatus = {"SurvivorNativeLoadout", "TalentStatus", optional = true},
+    })
     -- Redraw the loot controls after a modal opened or closed.
     SurvivorUI.RefreshLoot = later.RefreshLoot
     SurvivorUI.SetTimeStopFilter = SurvivorScreenEffects.SetTimeStopFilter
@@ -122,10 +121,10 @@ do
         if hasBoss then
             local ratio = math.max(0, math.min(1, bossSnapshot.current / math.max(1, bossSnapshot.max)))
             SetText(bossName, string.format("%s · %.0f%% %s", bossSnapshot.name, ratio * 100,
-                bossSnapshot.enraged and "|cffff8060광폭화|r" or ""))
+                bossSnapshot.enraged and T.enraged or ""))
             SetSize(bossFill, math.max(0.0001, 0.234 * ratio), 0.006)
         end
-        local shield = hasWard and string.format("|cff70e6cc수색 보호막 %.0f · %d초|r", ward, math.ceil(wardRemaining)) or ""
+        local shield = hasWard and string.format(T.ward, ward, math.ceil(wardRemaining)) or ""
         if wardTextCache ~= shield then BlzFrameSetText(wardText, shield); wardTextCache = shield end
         SetVisible(wardText, hasWard)
         local layout = (hasBoss and 2 or 0) + (hasWard and 1 or 0)
@@ -155,7 +154,7 @@ do
     function SurvivorUI.UpdateDamageBoard(build, stage, stageElapsed, rerolls, difficultyId)
         local remaining = math.max(0, SurvivorConfig.StageTiming(stage).duration - stageElapsed)
         local difficulty = SurvivorConfig.difficulties[difficultyId or "normal"]
-        local title = string.format("%s S%d/%d · %d:%02d · 리롤 %d/%d", difficulty.name, stage, SurvivorConfig.stages,
+        local title = string.format(T.boardTitle, difficulty.name, stage, SurvivorConfig.stages,
             math.floor(remaining / 60), math.floor(remaining % 60), rerolls, SurvivorConfig.rerollCapacity)
         Board.Update(build, title, function() DisplayDamageBoard(true) end)
         UpdateBossHUD(CombatHUDVisible())
@@ -261,7 +260,7 @@ do
         BlzFrameSetAbsPoint(riskAccept, FRAMEPOINT_TOP, 0.072, 0.272)
         BlzFrameSetSize(riskAccept, 0.094, 0.030)
         BlzFrameSetLevel(riskAccept, 17)
-        BlzFrameSetText(riskAccept, "조사 수락")
+        BlzFrameSetText(riskAccept, T.acceptRisk)
         Bind(riskAccept, FRAMEEVENT_CONTROL_CLICK, function()
             ReleaseFocus(riskAccept)
             SurvivorExpedition.AcceptRisk()

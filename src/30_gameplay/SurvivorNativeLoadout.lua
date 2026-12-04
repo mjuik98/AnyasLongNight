@@ -10,8 +10,9 @@ do
     -- The native ability codes this loadout adds or rewrites (SurvivorConfig.loadoutRawcodes).
     local codes = SurvivorConfig.loadoutRawcodes
     -- The shadow escape rule (SurvivorCombatHero) states its own numbers.
-    local escapeText = string.format("치명적인 피해를 받을 시 %d%%의 생명력으로 생존합니다.|n주변 적이 적은 방향으로 최대 %d 거리 순간 이동하고, %g초|n동안 무적 상태가 됩니다.",
-        math.floor(SurvivorConfig.escapeLifeFloor * 100 + 0.5), SurvivorConfig.escapeDistances[1], SurvivorConfig.escapeDuration)
+    local T = SurvivorStageData.texts.ui.loadout
+    local escapeText = string.format(T.escape,
+        math.floor(SurvivorConfig.escape.lifeFloor * 100 + 0.5), SurvivorConfig.escape.distances[1], SurvivorConfig.escape.duration)
     local weaponPositions = {{0, 2}, {1, 2}, {2, 2}, {3, 2}, {2, 1}, {3, 1}}
     -- Hidden item-stat passives feed the renamed ASde rows (build/build.mjs).
     -- Only HsCD stays live: automatic weapon clocks never read native cooldowns.
@@ -102,7 +103,7 @@ do
         if run.titles[id] == nil then
             run.titles[id] = SurvivorAugments.Get(id).name .. " · "
                 .. (level == SurvivorConfig.growthMaxLevel and "MAX" or "Lv." .. level)
-            if run.build.evolutions[id] then run.titles[id] = SurvivorAugments.Get(run.build.evolutions[id]).name .. " · 진화" end
+            if run.build.evolutions[id] then run.titles[id] = string.format(T.evolved, SurvivorAugments.Get(run.build.evolutions[id]).name) end
         end
         return run.titles[id]
     end
@@ -225,7 +226,7 @@ do
             BlzSetAbilityTooltip(entry, presentation.title, 0)
             BlzSetAbilityExtendedTooltip(entry, string.format(
                 presentation.format,
-                available, earned, pending > 0 and ("|n포인트 전달 대기: " .. pending .. "개") or ""), 0)
+                available, earned, pending > 0 and string.format(T.talentPending, pending) or ""), 0)
         end
         local passive = FourCC(codes.escape)
         if GetUnitAbilityLevel(run.hero, passive) == 0 then
@@ -238,10 +239,10 @@ do
             BlzUnitDisableAbility(run.hero, passive, not ready, false)
             run.textCache.escapeReady = ready
         end
-        local state = remaining > 0 and ("보호 중 · " .. math.ceil(remaining) .. "초") or ready and "사용 가능" or "소진 · 다음 스테이지에서 재충전"
+        local state = remaining > 0 and string.format(T.escapeActive, math.ceil(remaining)) or ready and T.escapeReady or T.escapeSpent
         if run.textCache.escape ~= state then
             run.textCache.escape = state
-            BlzSetAbilityTooltip(passive, "그림자 탈출 · " .. state, 0)
+            BlzSetAbilityTooltip(passive, string.format(T.escapeTitle, state), 0)
             BlzSetAbilityExtendedTooltip(passive, escapeText, 0)
         end
         for slot, id in ipairs(run.build.weapons) do

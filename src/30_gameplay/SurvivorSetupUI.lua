@@ -14,7 +14,8 @@ do
     -- Opaque green frame: it sits behind the icon, slightly larger, so only its rim shows.
     local highlight = [[UI\Widgets\Console\Human\CommandButton\human-activebutton.blp]]
     local rim = 0.008
-    local labels = {HERO = "영웅", DIFFICULTY = "난이도", WEAPON = "무기", TRINKET = "장신구"}
+    local T = SurvivorStageData.texts.ui.setup
+    local labels = T.labels
     local kinds = {"WEAPON", "TRINKET", "DIFFICULTY"}
     local listSize = 12
     -- Layout in 4:3 screen units. The console is hidden while setup is open, so the
@@ -217,27 +218,26 @@ do
         local entry = Entry(kind, id)
         if kind == "HERO" then
             entry = entry or SurvivorConfig.heroes[SurvivorConfig.defaultHero]
-            if entry.locked then return entry.name .. " · 준비 중", entry.story end
+            if entry.locked then return string.format(T.locked, entry.name), entry.story end
             return entry.name, entry.story
         end
         if kind == "DIFFICULTY" then
-            if not entry then return "난이도 선택", "처치한 적만큼 경험치를 획득합니다.\n왼쪽 목록에서 난이도를 고르세요." end
-            return entry.name, entry.text .. "\n\n" .. string.format(
-                "적 출현량 %.0f%%\n생명력 %.0f%% · 공격력 %.0f%%\n공격 속도 %.0f%% · 이동 속도 %.0f%%",
+            if not entry then return string.format(T.choose, labels.DIFFICULTY), T.difficultyGuide end
+            return entry.name, entry.text .. "\n\n" .. string.format(T.difficultyStats,
                 entry.spawn * 100, entry.life * 100, entry.damage * 100, entry.attackSpeed * 100, entry.moveSpeed * 100)
-                .. "\n\n처치한 적만큼 경험치를 획득합니다."
+                .. T.experience
         end
         if not entry then
-            return labels[kind] .. " 선택", "고른 " .. labels[kind] .. "를 Lv.1로 보유하고 시작합니다.\n왼쪽 목록에서 하나를 고르세요."
+            return string.format(T.choose, labels[kind]), string.format(T.guide, labels[kind])
         end
         if kind == "TRINKET" then
             -- Universal modifier only; never a single weapon-specific example.
             local hero = selected.HERO
             local weapon = selected.WEAPON or SurvivorConfig.heroes[hero].startingWeapons[1]
             return entry.name, entry.text .. "\n\n" .. SurvivorAugmentsText.Preview(id, SurvivorAugments.NewBuild(weapon, nil, hero))
-                .. "\n\nLv.1로 보유하고 시작합니다."
+                .. T.startsOwned
         end
-        return entry.name, SurvivorAugments.Description(id) .. "\n\nLv.1로 보유하고 시작합니다."
+        return entry.name, SurvivorAugments.Description(id) .. T.startsOwned
     end
     local function RenderDescription()
         local kind = hovered and hovered.kind or category
@@ -247,7 +247,7 @@ do
     end
     local function RenderList()
         local entries = Entries(category)
-        BlzFrameSetText(listTitle, "|cffffcc00" .. labels[category] .. " 선택|r")
+        BlzFrameSetText(listTitle, "|cffffcc00" .. string.format(T.choose, labels[category]) .. "|r")
         for i, card in ipairs(cards) do
             local id = entries[i]
             card.id, card.locked = id, false
@@ -260,7 +260,7 @@ do
                 BlzFrameSetEnable(card.button, not card.locked)
                 BlzFrameSetTexture(card.icon, entry.icon, 0, true)
                 BlzFrameSetVisible(card.active, chosen)
-                BlzFrameSetText(card.name, card.locked and "|cff888888" .. entry.name .. " · 준비 중|r"
+                BlzFrameSetText(card.name, card.locked and "|cff888888" .. string.format(T.locked, entry.name) .. "|r"
                     or (chosen and "|cff80ff80" or "|cffffffff") .. entry.name .. "|r")
             end
         end
@@ -276,15 +276,15 @@ do
             SetIcon(tile, entry)
             BlzFrameSetVisible(tile.active, category == kind)
             BlzFrameSetText(tile.caption, (category == kind and "|cffffcc00" or "|cffffffff") .. labels[kind] .. "|r\n"
-                .. (entry and "|cff80ff80" .. entry.name .. "|r" or "|cff999999미선택|r"))
+                .. (entry and "|cff80ff80" .. entry.name .. "|r" or "|cff999999" .. T.unselected .. "|r"))
         end
         RenderList()
         RenderDescription()
-        BlzFrameSetText(summaryToggle.text, summaryCallback() and "이미 본 대화: 요약 보기" or "이미 본 대화: 전체 보기")
+        BlzFrameSetText(summaryToggle.text, summaryCallback() and T.summaryOn or T.summaryOff)
         startButton.ready = selected.DIFFICULTY ~= nil and selected.WEAPON ~= nil and selected.TRINKET ~= nil
         BlzFrameSetEnable(startButton.button, startButton.ready)
-        BlzFrameSetText(startButton.text, startButton.ready and "|cffffcc00게임 시작|r" or "|cff888888게임 시작|r")
-        BlzFrameSetText(status, startButton.ready and "준비 완료" or "무기·장신구·난이도를\n모두 선택하세요.")
+        BlzFrameSetText(startButton.text, (startButton.ready and "|cffffcc00" or "|cff888888") .. T.start .. "|r")
+        BlzFrameSetText(status, startButton.ready and T.ready or T.incomplete)
     end
     -- actions: open(category), select(category, id), reset(), start(), isSummary() and
     -- toggleSummary() from the run owner.
@@ -305,7 +305,7 @@ do
         BlzFrameSetLevel(root, 11)
         title = Text(root, "AnyasLongNightSetupTitle", rootWidth, 0.024, 0, -0.002)
         BlzFrameSetText(title, "|cffffcc00" .. SurvivorStory.title .. "|r   |cffaaaaaa"
-            .. SurvivorStory.notice .. " · DE 그래픽 권장|r")
+            .. SurvivorStory.notice .. T.graphics .. "|r")
         local left = Panel("EscMenuBackdrop", 800, 0, panelTop, listWidth, rootHeight + panelTop)
         local center = Panel("EscMenuBackdrop", 801, listWidth + gap, panelTop, summaryWidth, rootHeight + panelTop)
         -- The preview window is clear so the world shows through. Retexturing a menu backdrop
@@ -394,7 +394,7 @@ do
         resetButton = Button(actions, "AnyasLongNightSetupReset", buttonWidth, 0.046, -(buttonWidth + 0.006) / 2, -0.1, function()
             if visible then hovered = nil; resetCallback() end
         end)
-        BlzFrameSetText(resetButton.text, "초기화")
+        BlzFrameSetText(resetButton.text, T.reset)
         startButton = Button(actions, "AnyasLongNightSetupStart", buttonWidth, 0.046, (buttonWidth + 0.006) / 2, -0.1, function()
             if not visible or not startButton.ready then return end
             SurvivorSetupUI.Hide()

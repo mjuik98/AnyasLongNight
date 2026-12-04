@@ -104,7 +104,7 @@ do
             return true
         end
         local bestX, bestY, bestScore = x, y, -math.huge
-        for _, distance in ipairs(SurvivorConfig.escapeDistances) do
+        for _, distance in ipairs(SurvivorConfig.escape.distances) do
             for _, offset in ipairs({0, 1, -1, 2, -2, 3, -3, 4}) do
                 local direction = angle + offset * math.pi / 4
                 local tx, ty = x + math.cos(direction) * distance, y + math.sin(direction) * distance
@@ -131,20 +131,20 @@ do
         local x, y = GetUnitX(run.hero), GetUnitY(run.hero)
         local tx, ty = EscapeLanding(source)
         CreateObject({identifier = "hsEscapeDeparture", x = x, y = y, z = Height(x, y), life = 0.7,
-            isStationary = true, isAnonymous = true, selfInteractions = ZoneLifetime}, SurvivorConfig.escapeDepartureModel, 1.5)
+            isStationary = true, isAnonymous = true, selfInteractions = ZoneLifetime}, SurvivorConfig.escape.departureModel, 1.5)
         SetUnitX(run.hero, tx)
         SetUnitY(run.hero, ty)
         CreateObject({identifier = "hsEscapeArrival", x = tx, y = ty, z = Height(tx, ty), life = 0.9,
-            isStationary = true, isAnonymous = true, selfInteractions = ZoneLifetime}, SurvivorConfig.escapeArrivalModel, 1.8)
+            isStationary = true, isAnonymous = true, selfInteractions = ZoneLifetime}, SurvivorConfig.escape.arrivalModel, 1.8)
         return (tx - x)^2 + (ty - y)^2 > 1
     end
     -- Replaces one lethal hit per stage: keeps the hero alive, blinks away and grants
     -- brief invulnerability. Called inside the damage event, before HP subtraction.
     local function Escape(source, now, entry)
         local hero = run.hero
-        run.survival.escapeReady, run.survival.escapeUntil, run.survival.escapeUses = false, now + SurvivorConfig.escapeDuration, run.survival.escapeUses + 1
+        run.survival.escapeReady, run.survival.escapeUntil, run.survival.escapeUses = false, now + SurvivorConfig.escape.duration, run.survival.escapeUses + 1
         BlzSetEventDamage(0)
-        SetWidgetLife(hero, math.max(GetWidgetLife(hero), BlzGetUnitMaxHP(hero) * SurvivorConfig.escapeLifeFloor))
+        SetWidgetLife(hero, math.max(GetWidgetLife(hero), BlzGetUnitMaxHP(hero) * SurvivorConfig.escape.lifeFloor))
         run.survival.escapeOwnsInvulnerability = not BlzIsUnitInvulnerable(hero)
         if run.survival.escapeOwnsInvulnerability then SetUnitInvulnerable(hero, true) end
         local moved = EscapeBlink(source)
@@ -157,7 +157,7 @@ do
         SurvivorUtil.Present("escape cue", Outside.Cue, "escape")
         SurvivorUtil.Present("escape alert", Outside.Alert, 6,
             string.format(texts.escape, moved and texts.escapeMoved or texts.escapeHeld,
-                math.floor(SurvivorConfig.escapeLifeFloor * 100 + 0.5), SurvivorConfig.escapeDuration), 50, "escape")
+                math.floor(SurvivorConfig.escape.lifeFloor * 100 + 0.5), SurvivorConfig.escape.duration), 50, "escape")
         -- The playing hero speaks its own escape line for this stage (SurvivorConfig.heroes[id].lines).
         local _, profile = SurvivorUtil.HeroOf(hero)
         local lines = profile.lines.escape

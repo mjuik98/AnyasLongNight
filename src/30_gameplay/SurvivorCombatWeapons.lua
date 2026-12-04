@@ -115,7 +115,7 @@ do
             function(u) return AttackTarget(u) and SurvivorStage.LineClear(x, y, GetUnitX(u), GetUnitY(u)) end)
         if primary == nil then return end
         local selected, yaw = {}, HeroYaw()
-        local z = Height(x, y) + GetUnitFlyHeight(run.hero) + SurvivorConfig.missileLaunchHeight
+        local z = Height(x, y) + GetUnitFlyHeight(run.hero) + SurvivorConfig.missile.launchHeight
         local extra = shot and shot.index ~= nil
         for index = 1, w.count do
             -- Prefer different enemies; concentrate extra shots if fewer are nearby.
@@ -440,7 +440,7 @@ do
         ReleaseCandidates(candidates)
         for _, target in ipairs(nearest) do
             -- ImpactPoint's height from the coordinates read during selection: no second native read.
-            local offset = SurvivorConfig.missileImpactHeightByType[GetUnitTypeId(target.unit)] or SurvivorConfig.missileImpactHeight
+            local offset = SurvivorConfig.missile.impactHeightByType[GetUnitTypeId(target.unit)] or SurvivorConfig.missile.impactHeight
             local tx, ty, tz = target.x, target.y, Height(target.x, target.y) + GetUnitFlyHeight(target.unit) + offset
             local dx, dy, dz = tx - x, ty - y, tz - z
             local length = math.max(1, math.sqrt(dx^2 + dy^2 + dz^2))

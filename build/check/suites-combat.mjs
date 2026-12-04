@@ -567,8 +567,8 @@ assert(hero.x<0 and math.abs(hero.y)>100 and math.abs(hero.x^2+hero.y^2-400^2)<.
     'Prefer an open diagonal over blinking directly into an enemy')
 local ready,remaining,uses=SurvivorCombat.EscapeStatus()
 assert(not ready and remaining==2.5 and uses==1 and SurvivorCombat.StageEscapeUses(1)==1)
-assert(#actors==2 and actors[1].visual.model==SurvivorConfig.escapeDepartureModel
-    and actors[2].visual.model==SurvivorConfig.escapeArrivalModel
+assert(#actors==2 and actors[1].visual.model==SurvivorConfig.escape.departureModel
+    and actors[2].visual.model==SurvivorConfig.escape.arrivalModel
     and actors[1].x==0 and actors[2].x==hero.x and actors[2].y==hero.y)
 local shell=CombatRun().survival.escapeEffect
 local x,y=hero.x,hero.y
@@ -1583,7 +1583,7 @@ suite('combat effects keep one model per role and boss blasts show one sized rin
 function BlzSetSpecialEffectScale(e,v)e.scale=v end
 `, [config,metrics,augments,combat], String.raw`
 local c,w=SurvivorConfig,SurvivorConfig.weapons
-local roles={enemy=c.enemyProjectileModel,meteor=c.meteorModel,bossImpact=c.bossImpactModel,fireBurst=c.fireBurstModel,
+local roles={enemy=c.enemyProjectileModel,meteor=c.meteorModel,bossImpact=c.boss.impactModel,fireBurst=c.fireBurstModel,
     ember=c.emberBurstModel,blade=c.bladeModel,bladeProc=c.bladeProcModel,slashHit=c.slashModel,corrosionHit=w.corrosion.hitModel,
     reaction=c.reactionModel,residue=c.residueModel,pool=w.plaguepool.model,soulBurst=c.soulBurstModel,
     flask=w.boilingflask.model,poolThrow=w.plaguepool.throwModel,vialThrow=w.acidvials.throwModel,
@@ -1612,11 +1612,11 @@ local hero,build,units=NewCombat('firebolt')
 local elite=EnemyAt(units,-300,0,false);units[elite].elite=true;units[elite].damageScale=1
 SurvivorCombatHazards.StartSpecial('dash',units[elite],elite)
 local special;for _,a in ipairs(actors)do if a.identifier=='hsBossSpecial' then special=a end end
-local c=SurvivorConfig;local expected=math.max(1,math.floor((special.distance-c.dashArrowOffset)/c.dashArrowSpacing)+1)
+local c=SurvivorConfig;local expected=math.max(1,math.floor((special.distance-c.dashArrow.offset)/c.dashArrow.spacing)+1)
 assert(#special.markers==expected and expected>1,'Elite dash arrows repeat along the dash')
 for i,arrow in ipairs(special.markers)do
-    assert(arrow.model==c.dashArrowModel and math.abs(arrow.yaw)<1e-9 and arrow.scale==c.dashArrowScale)
-    assert(math.abs(arrow.x-(-300+c.dashArrowOffset+(i-1)*c.dashArrowSpacing))<1e-9 and arrow.x<=-300+special.distance+1e-9,'Arrows are evenly spaced up to the dash end')
+    assert(arrow.model==c.dashArrow.model and math.abs(arrow.yaw)<1e-9 and arrow.scale==c.dashArrow.scale)
+    assert(math.abs(arrow.x-(-300+c.dashArrow.offset+(i-1)*c.dashArrow.spacing))<1e-9 and arrow.x<=-300+special.distance+1e-9,'Arrows are evenly spaced up to the dash end')
 end
 local start=SurvivorCombatHazards.StartSpecial
 -- Boss warnings include the endpoint at evenly spaced intervals no greater than 150.
@@ -1625,10 +1625,10 @@ for _,stage in ipairs({2,5})do
     local source=EnemyAt(units,-500,0,false);units[source].boss=true
     start('dash',units[source],source)
     local dash=units[source].special;local markers=dash.markers
-    local count=math.ceil(dash.distance/c.dashArrowSpacing)
-    assert(#markers==count and count<18 and dash.width==100 and dash.delay==c.bossBlastDelay)
+    local count=math.ceil(dash.distance/c.dashArrow.spacing)
+    assert(#markers==count and count<18 and dash.width==100 and dash.delay==c.boss.blast.delay)
     for i,arrow in ipairs(markers)do
-        assert(arrow.model==c.dashArrowModel and arrow.scale==c.bossDashArrowScale and arrow.scale>c.dashArrowScale)
+        assert(arrow.model==c.dashArrow.model and arrow.scale==c.dashArrow.bossScale and arrow.scale>c.dashArrow.scale)
         assert(math.abs(arrow.yaw)<1e-9 and math.abs(arrow.x-(-500+dash.distance*i/count))<1e-9)
     end
     assert(math.abs(markers[count].x-dash.bx)<1e-9 and math.abs(markers[count].y-dash.by)<1e-9)

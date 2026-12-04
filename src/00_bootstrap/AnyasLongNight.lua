@@ -1,8 +1,9 @@
 -- Import at map script scope, before main() runs. TotalInitialization starts us.
 -- Prototype: one human player, movement by right-click, autonomous Lua attacks.
--- The run lifecycle: start, gameplay step, stage transitions and finish. Setup choices
+-- The run lifecycle: start, gameplay step, entering stages and finish. Setup choices
 -- live in SurvivorSetup, level and supply rewards in SurvivorProgression, the stage's encounter
--- schedule in SurvivorStagePacing, chat commands in SurvivorDebugCommands.
+-- schedule in SurvivorStagePacing, the stage transition sequences in SurvivorStageFlow, the
+-- result screen's record in SurvivorRunReport, chat commands in SurvivorDebugCommands.
 AnyasLongNight = {}
 do
     local initialized = false
@@ -11,7 +12,7 @@ do
     -- kept by SurvivorStagePacing on this table. nextHazard nil: the stage's first lava warning is still ahead (encounters[stage].lava.first).
     -- Weapon cooldown clocks belong to combat (SurvivorCombat.TickWeapons, reset by BeginStage).
     local function ResetStageClocks(state)
-        state.nextElite, state.bossStarted = SurvivorConfig.eliteInterval, false
+        state.nextElite, state.bossStarted = SurvivorConfig.elite.interval, false
         state.nextHazard, state.nextRush = nil, SurvivorConfig.swarmRush.firstAt
         state.spawnBudget, state.enemyClock, state.hudClock = 0, 0, 0
     end
@@ -24,7 +25,7 @@ do
             -- Level rewards (SurvivorProgression): a reward queue, not a second level/XP system.
             queuedLevels = {}, queueHead = 1, observedLevel = 1, rewardLevel = nil, rerollsRemaining = 0, choiceGrace = 0,
             gearOffers = nil, eventOffers = nil,
-            -- Stage transition phase and the ticket of its sequence (see BeginTransition).
+            -- Stage transition phase and the ticket of its sequence (SurvivorStageFlow).
             transition = nil, transitionTicket = nil,
             boardClock = 0, firstEvolution = nil, peakEnemies = 0, peakVisuals = 0,
         }
@@ -39,13 +40,16 @@ do
     assert(type(SurvivorConfig.rerollsPerRun) == "number" and SurvivorConfig.rerollsPerRun >= 0
         and SurvivorConfig.rerollsPerRun < math.huge and SurvivorConfig.rerollsPerRun % 1 == 0, "Invalid reroll limit")
     local run = NewRun()
-    local Pacing = SurvivorStagePacing
+    local Pacing, Flow, Report = SurvivorStagePacing, SurvivorStageFlow, SurvivorRunReport
     -- The modules that keep their fields on the run table read and write it in place.
     local function AttachRun()
         SurvivorProgression.Attach(run)
         Pacing.Attach(run)
+        Report.Attach(run)
+        Flow.Attach(run)
     end
     AttachRun()
+    local BeginTransition, EndTransition = Flow.Begin, Flow.End
     local function RefreshDamageBoard()
         if run.build then SurvivorUI.UpdateDamageBoard(run.build, run.stage, RunSession.GetElapsed() - run.stageStarted, run.rerollsRemaining, SurvivorSetup.Difficulty()) end
         SurvivorUI.UpdateExpedition()
@@ -53,61 +57,6 @@ do
     -- Late-bound, so a replaced refresh also applies to progression's choices.
     SurvivorProgression.Bind(function() RefreshDamageBoard() end)
 
-    -- Stage transitions walk these phases while the session is paused in STAGE_CLEAR:
-    --   boss clear:  clearing -> interlude -> reward -> result   (last stage: clearing -> ending)
-    --   stage start: intro -> preparing -> nil (combat resumes)  (run start and NextStage)
-    -- Every sequence gets a fresh ticket. A deferred callback (cleanup timer, story, intro,
-    -- countdown) acts only while its own ticket and phase are current, so callbacks of an
-    -- older run, stage or step stay inert; CleanupRun and the countdown end the sequence.
-    local function BeginTransition(phase)
-        local ticket = {}
-        run.transition, run.transitionTicket = phase, ticket
-        return ticket
-    end
-    local function EndTransition() run.transition, run.transitionTicket = nil, nil end
-    local function InPhase(ticket, phase)
-        return run.transitionTicket == ticket and run.transition == phase and RunSession.CanAct("STAGE_CLEAR")
-    end
-
-    local function ResultDetails(cleared)
-        if not SurvivorUtil.UnitExists(run.hero) or not run.build then return nil end
-        local elapsed, level = RunSession.GetElapsed(), GetHeroLevel(run.hero)
-        if not run.stageRecords[run.stage] then
-            run.stageRecords[run.stage] = {level = level, duration = elapsed - run.stageStarted,
-                kills = run.kills - run.stageStartKills, bossTime = run.bossEngagedAt and elapsed - run.bossEngagedAt or nil,
-                cleared = cleared, escapes = SurvivorCombat.StageEscapeUses(run.stage)}
-        end
-        -- Copy display values before finish removes the hero/build.
-        local details = {difficulty = SurvivorConfig.difficulties[SurvivorSetup.Difficulty()].name, level = level,
-            stages = {}, weapons = {}, trinkets = {},
-            journalChapters = SurvivorStory.JournalChapters(),
-            firstEvolution = run.firstEvolution, peakEnemies = run.peakEnemies, peakVisuals = run.peakVisuals}
-        local _, _, escapeUses = SurvivorCombat.EscapeStatus()
-        details.escapeUses = escapeUses
-        details.damageHistory, details.damageHint = SurvivorCombat.DamageHistory()
-        for i, record in ipairs(run.stageRecords) do
-            details.stages[i] = {level = record.level, duration = record.duration, kills = record.kills,
-                bossTime = record.bossTime, cleared = record.cleared, escapes = record.escapes}
-        end
-        for _, id in ipairs(run.build.weapons) do
-            local text = SurvivorAugments.Get(id).name .. " Lv." .. SurvivorAugments.Level(run.build, id)
-            local evolution = run.build.evolutions[id]
-            if evolution then text = text .. " → " .. SurvivorAugments.Get(evolution).name end
-            details.weapons[#details.weapons + 1] = text
-        end
-        for _, id in ipairs(run.build.trinkets) do
-            details.trinkets[#details.trinkets + 1] = SurvivorAugments.Get(id).name .. " Lv." .. SurvivorAugments.Level(run.build, id)
-        end
-        return details
-    end
-
-    -- What the result screen shows of the run (SurvivorUI.ShowResult): time, kills, stage,
-    -- boss fight, the damage report and the details (ResultDetails; nil without a hero).
-    local function ResultRecord(report, details)
-        local elapsed = RunSession.GetElapsed()
-        return {elapsed = elapsed, kills = run.kills, stage = run.stage,
-            bossTime = run.bossEngagedAt and elapsed - run.bossEngagedAt or nil, report = report, details = details}
-    end
     local Attempt = RunSession.Attempt
     -- The one subsystem teardown list for finish, failed startup and restart. Every
     -- step is attempted; a restart also clears the per-run story and expedition records.
@@ -145,28 +94,17 @@ do
         -- TeardownSubsystems repeats this idempotent step as part of the shared list.
         Attempt(errors, "expedition", SurvivorExpedition.EndStage)
         Attempt(errors, "damage board", RefreshDamageBoard)
-        local ok, value = Attempt(errors, "result details", function() return ResultDetails(reason == "boss_defeated") end)
+        local ok, value = Attempt(errors, "result details", function() return Report.Details(reason == "boss_defeated") end)
         if ok then details = value end
         ok, value = Attempt(errors, "damage report", SurvivorCombat.DamageReport)
         if ok then report = value end
-        local record = ResultRecord(report, details)
+        local record = Report.Record(report, details)
         CleanupRun(errors)
         Attempt(errors, "result UI", function() SurvivorUI.ShowResult(#errors > 0 and "error" or reason, record) end)
         -- Surface every failure only after all cleanup and the result fallback were tried.
         if #errors > 0 then error(table.concat(errors, "\n"), 0) end
     end
     local StartBoss, SpawnWave = Pacing.StartBoss, Pacing.SpawnWave
-    local function ChooseGear(index)
-        if not RunSession.CanAct("STAGE_CLEAR") or run.transition ~= "reward"
-            or not run.gearOffers or not run.gearOffers[index] then return false end
-        local id = run.gearOffers[index]
-        run.gearOffers = nil -- Consume before granting the item; duplicate clicks cannot grant twice.
-        assert(SurvivorEquipment.ClaimReward(id), "Boss reward could not be granted")
-        run.transition = "result" -- The result screen's next-stage action continues the sequence.
-        SurvivorUI.HidePanel()
-        SurvivorUI.ShowResult("stage_clear", ResultRecord(SurvivorCombat.DamageReport(), ResultDetails(true)))
-        return true
-    end
     local function ChooseEventGear(index)
         if not RunSession.CanAct("CHOOSING") or not run.eventOffers or not run.eventOffers[index] then return false end
         local id = run.eventOffers[index]
@@ -194,54 +132,18 @@ do
         SurvivorUtil.Present("damage board", RefreshDamageBoard)
     end
     -- Expedition reaches combat only through this port; combat already queries it.
-    local expeditionCombat = {
-        grantRecovery = function() return SurvivorCombat.GrantSearchRecovery() end,
-        spawnCourier = function(points) return SurvivorCombat.SpawnCourier(points) end,
-        releaseCourier = function(unit) return SurvivorCombat.ReleaseCourier(unit) end,
-    }
-    -- The defeated boss pauses the session and starts the clear sequence.
-    local function BeginStageClear()
-        if run.transition or not RunSession.BeginStageClear() then return end
-        local ticket = BeginTransition("clearing")
-        SurvivorExpedition.EndStage()
-        SurvivorCombat.ClearBattlefieldAsync(function()
-            if not InPhase(ticket, "clearing") then return end
-            if run.stage == SurvivorConfig.stages then
-                run.transition = "ending"
-                -- Stop observing the bag for the ending. CleanupRun still owns the
-                -- teardown; an observer failure must not turn the victory into an error.
-                local errors = {}
-                Attempt(errors, "inventory observer", SurvivorInventoryPause.Cleanup)
-                Attempt(errors, "inventory pause", function() RunSession.SetInventoryOpen(false) end)
-                for _, message in ipairs(errors) do print("[AnyasLongNight cleanup] " .. message) end
-                -- The ending's last click keeps running after this callback (loot UI,
-                -- reveal fade), so request the finish; the paused-state watchdog owns it.
-                SurvivorStory.ShowEnding(run.hero, function()
-                    if InPhase(ticket, "ending") then RunSession.RequestFinish("boss_defeated") end
-                end)
-                return
-            end
-            run.transition = "interlude"
-            SurvivorProgression.GrantRerolls(SurvivorConfig.rerollsPerStage)
-            SurvivorEquipment.PrepareRest()
-            RefreshDamageBoard()
-            SurvivorStory.ShowInterlude(run.stage, run.hero, function()
-                if not InPhase(ticket, "interlude") then return end
-                run.transition = "reward"
-                run.gearOffers = SurvivorEquipmentRewards.RollBossReward()
-                SurvivorUI.ShowGearRewards(run.gearOffers, run.stage, ChooseGear)
-            end)
-        end)
-    end
+    local expeditionCombat = SurvivorUtil.LatePorts({
+        grantRecovery = {"SurvivorCombat", "GrantSearchRecovery"},
+        spawnCourier = {"SurvivorCombat", "SpawnCourier"}, releaseCourier = {"SurvivorCombat", "ReleaseCourier"},
+    })
     local function Step(dt, elapsed)
-        if SurvivorCombat.BossDefeated() then BeginStageClear(); return end
+        if SurvivorCombat.BossDefeated() then Flow.BeginStageClear(); return end
         local stageElapsed = elapsed - run.stageStarted
         local timing = SurvivorConfig.StageTiming(run.stage)
         run.boardClock = run.boardClock + dt
         if run.boardClock >= 0.5 then
             run.boardClock = 0
-            local enemies, _, visuals = SurvivorCombat.Counts()
-            run.peakEnemies, run.peakVisuals = math.max(run.peakEnemies, enemies), math.max(run.peakVisuals, visuals)
+            Report.SamplePeaks()
             RefreshDamageBoard()
         end
         if stageElapsed >= timing.duration then RunSession.Finish("timeout"); return end
@@ -276,33 +178,6 @@ do
             SurvivorNativeLoadout.Refresh()
         end
     end
-    -- The stage-start sequence (phase "intro" already begun): introduction, preparation,
-    -- countdown, then combat resumes. startingWeapon is set only for the run's first stage.
-    local function ShowStageIntroduction(ticket, startingWeapon)
-        local hero, stage = run.hero, run.stage
-        local function Current(phase) return InPhase(ticket, phase) and SurvivorUtil.UnitLive(hero) end
-        local function CanStart() return Current("preparing") and not RunSession.IsInventoryOpen() end
-        SurvivorUI.ShowStageIntro(stage, function()
-            -- An old intro completion cannot replace a live preparation/countdown.
-            if not Current("intro") then return end
-            run.transition = "preparing"
-            SurvivorNativeLoadout.GrantStageTalent(stage)
-            SurvivorUI.ShowCombatPreparation(stage, function()
-                    if not CanStart() then return false end
-                    EndTransition() -- Consume once, only after the preparation countdown completes.
-                    if not RunSession.EndStageClear() or not RunSession.IsRunning() then return false end
-                    if startingWeapon then
-                        for _ = 1, 3 do SurvivorCombat.Spawn() end
-                        SurvivorCombat.CastWeapon(startingWeapon)
-                        SurvivorUI.Notify(SurvivorStage.Get(stage).name)
-                    else
-                        SurvivorUI.Notify(string.format(SurvivorStageData.texts.stageHealed, SurvivorStage.Get(stage).name))
-                    end
-                    RefreshDamageBoard()
-                    return true
-                end, CanStart)
-        end, hero)
-    end
     -- Entering a stage takes three groups of steps, in this order. Start enters the run's
     -- first stage and NextStage every later one; both call the shared groups below.
     --   carry over:  equipment, loadout and combat move the live hero to the new stage. On
@@ -323,19 +198,9 @@ do
         OpenStageObjectives(index, started)
         SurvivorEquipment.CarryGroundToStage() -- Gear left on the cleared stage follows the hero.
     end
-    function AnyasLongNight.NextStage()
-        if not RunSession.CanAct("STAGE_CLEAR") or run.transition ~= "result" or run.stage >= SurvivorConfig.stages then return false end
-        local ticket = BeginTransition("intro")
-        run.bossEngagedAt = nil
-        -- Commit the stage number only after every subsystem accepted it: a failure
-        -- here reports the cleared stage, not an empty record for the next one.
-        local nextStage, started = run.stage + 1, RunSession.GetElapsed()
-        EnterNextStage(nextStage, started)
-        run.stage, run.stageStarted, run.stageStartKills = nextStage, started, run.kills
-        ResetStageClocks(run)
-        ShowStageIntroduction(ticket)
-        return true
-    end
+    Flow.Bind({refreshBoard = function() RefreshDamageBoard() end, enterNextStage = EnterNextStage,
+        resetStageClocks = ResetStageClocks})
+    AnyasLongNight.NextStage = Flow.NextStage
     -- The playable arena inside the map's initial area; its centre must be walkable.
     local function Arena()
         local rect = bj_mapInitialPlayableArea -- Borrowed rect: never destroy it.
@@ -355,7 +220,7 @@ do
             -- A kill in the same tick as a pending defeat still counts, without rewards.
             if not RunSession.IsRunning() then return end
             SurvivorExpedition.OnKill(dead, isBoss)
-            SurvivorProgression.AwardXP((elite and SurvivorConfig.eliteExperience
+            SurvivorProgression.AwardXP((elite and SurvivorConfig.elite.experience
                 or SurvivorConfig.enemyExperienceByType[GetUnitTypeId(dead)] or SurvivorConfig.enemyExperience) * SurvivorConfig.stageXP[run.stage])
             SurvivorEquipment.OnKill(dead, elite)
         end)
@@ -437,7 +302,7 @@ do
         -- A failed pause hook already ran Finish and showed the error result; an
         -- introduction opened now would hide that result behind a dead run.
         if not RunSession.BeginStageClear() or RunSession.GetState() ~= "STAGE_CLEAR" then return end
-        ShowStageIntroduction(ticket, startingWeapon)
+        Flow.ShowIntroduction(ticket, startingWeapon)
         SurvivorNativeLoadout.Refresh()
     end
     function AnyasLongNight.Start()
@@ -490,7 +355,11 @@ do
             reset = AnyasLongNight.ResetSetup, start = AnyasLongNight.BeginRun,
             isSummary = AnyasLongNight.IsStorySummary, toggleSummary = AnyasLongNight.ToggleStorySummary})
         SurvivorDebugCommands.Init({
-            run = function() return run end, restart = AnyasLongNight.Start, startBoss = StartBoss,
+            -- Only the fields the commands read; the run table itself stays the lifecycle's.
+            snapshot = function()
+                return {hero = run.hero, build = run.build, stage = run.stage, stageStarted = run.stageStarted, bossStarted = run.bossStarted}
+            end,
+            restart = AnyasLongNight.Start, startBoss = StartBoss,
             refreshBoard = function() RefreshDamageBoard() end,
         })
         initialized = true

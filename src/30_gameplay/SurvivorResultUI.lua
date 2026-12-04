@@ -15,10 +15,11 @@ do
     local restartButton, retrySame
     local restartCallback, nextCallback, retryCallback, canRetryCallback
     -- The result pages in tab order; every page index is named here once.
-    local tabs = {
-        {key = "summary", label = "요약"}, {key = "weapons", label = "무기"}, {key = "trinkets", label = "장신구"},
-        {key = "record", label = "기록"}, {key = "journal", label = "수색"}, {key = "hits", label = "피격"},
-    }
+    local T = SurvivorStageData.texts.ui.result
+    local tabs = {}
+    for i, key in ipairs({"summary", "weapons", "trinkets", "record", "journal", "hits"}) do
+        tabs[i] = {key = key, label = T.tabs[key]}
+    end
     local PAGE = {}
     for index, tab in ipairs(tabs) do PAGE[tab.key] = index end
     function SurvivorResultUI.Bind(ui) Bind = ui.Bind end
@@ -48,7 +49,7 @@ do
                 BlzFrameSetVisible(frame, visible)
             end
             if visible then
-                BlzFrameSetText(journalPosition, string.format("%d/%d장 · %d/%d쪽", journalChapter, #journalChapters, journalIndex, #journalPages))
+                BlzFrameSetText(journalPosition, string.format(T.journal.position, journalChapter, #journalChapters, journalIndex, #journalPages))
                 BlzFrameSetEnable(journalPrevious, journalIndex > 1)
                 BlzFrameSetEnable(journalNext, journalIndex < #journalPages)
                 BlzFrameSetEnable(chapterPrevious, journalChapter > 1)
@@ -108,10 +109,10 @@ do
             BlzFrameSetVisible(button, false)
             return button
         end
-        chapterPrevious = JournalButton(723, -0.226, "이전 장", 0, -1)
-        journalPrevious = JournalButton(721, -0.140, "이전 쪽", -1, 0)
-        journalNext = JournalButton(722, 0.140, "다음 쪽", 1, 0)
-        chapterNext = JournalButton(724, 0.226, "다음 장", 0, 1)
+        chapterPrevious = JournalButton(723, -0.226, T.journal.previousChapter, 0, -1)
+        journalPrevious = JournalButton(721, -0.140, T.journal.previousPage, -1, 0)
+        journalNext = JournalButton(722, 0.140, T.journal.nextPage, 1, 0)
+        chapterNext = JournalButton(724, 0.226, T.journal.nextChapter, 0, 1)
         journalPosition = Text(resultBackdrop, "HSJournalPosition", 0.18, 0.022, 0, -0.253)
         BlzFrameSetLevel(journalPosition, 3)
     end
@@ -126,7 +127,7 @@ do
         BlzFrameSetAlpha(restartButton, 255)
         BlzFrameSetSize(restartButton, 0.16, 0.036)
         BlzFrameSetPoint(restartButton, FRAMEPOINT_TOP, resultBackdrop, FRAMEPOINT_TOP, 0.14, -0.290)
-        BlzFrameSetText(restartButton, "설정 변경")
+        BlzFrameSetText(restartButton, T.buttons.settings)
         Bind(restartButton, FRAMEEVENT_CONTROL_CLICK, function()
             ReleaseFocus(restartButton)
             if RunSession.GetState() == "FINISHED" then restartCallback()
@@ -136,7 +137,7 @@ do
         BlzFrameSetSize(retrySame, 0.23, 0.036)
         BlzFrameSetPoint(retrySame, FRAMEPOINT_TOP, resultBackdrop, FRAMEPOINT_TOP, -0.08, -0.290)
         BlzFrameSetLevel(retrySame, 3)
-        BlzFrameSetText(retrySame, "같은 설정으로 재도전")
+        BlzFrameSetText(retrySame, T.buttons.retrySame)
         Bind(retrySame, FRAMEEVENT_CONTROL_CLICK, function()
             ReleaseFocus(retrySame)
             if RunSession.GetState() == "FINISHED" then retryCallback() end
@@ -144,8 +145,6 @@ do
         BlzFrameSetVisible(retrySame, false)
     end
     function SurvivorResultUI.HideActions() BlzFrameSetVisible(restartButton, false) end
-    local titles = {defeated = "흔적이 끊겼다 · 다시 도전해 보세요", boss_defeated = "수색 완료 · 이름 모를 언데드",
-        timeout = "시간 초과 · 흔적이 식어 버렸다", ["error"] = "실행 오류 · 게임 메시지를 확인하세요"}
     -- Fills every page from the run record (SurvivorUI.ShowResult) and opens the summary (or
     -- the hit log after a defeat). resting: a stage-clear rest screen, which keeps the run's
     -- level "current".
@@ -155,58 +154,60 @@ do
         journalPages, journalIndex, currentResultPage = {}, 1, 1
         journalChapters, journalChapter = {}, 1
         resultTabs[PAGE.journal].label = tabs[PAGE.journal].label
-        local title = titles[reason] or "플레이 종료"
-        if reason == "stage_clear" then title = "경로 확보 · " .. SurvivorStage.Get(stage).name end
+        local title = T.titles[reason] or T.fallbackTitle
+        if reason == "stage_clear" then title = string.format(T.stageClearTitle, SurvivorStage.Get(stage).name) end
         BlzFrameSetText(resultHeading, "|cffffcc00" .. title .. "|r")
-        local summary = {"|cffffcc00진행 기록|r", string.format("스테이지  %d / %d", stage or 1, SurvivorConfig.stages)}
-        if details then summary[#summary + 1] = details.difficulty .. " · " .. (resting and "현재 레벨 " or "종료 레벨 ") .. details.level end
-        summary[#summary + 1] = string.format("총 전투 시간  %d:%02d", math.floor(elapsed / 60), math.floor(elapsed % 60))
-        summary[#summary + 1] = string.format("처치  %d", kills)
-        if bossTime then summary[#summary + 1] = string.format("보스 전투  %.1f초", bossTime) end
+        local S = T.summary
+        local summary = {S.heading, string.format(S.stage, stage or 1, SurvivorConfig.stages)}
+        if details then summary[#summary + 1] = details.difficulty .. " · " .. (resting and S.currentLevel or S.finalLevel) .. details.level end
+        summary[#summary + 1] = string.format(S.elapsed, math.floor(elapsed / 60), math.floor(elapsed % 60))
+        summary[#summary + 1] = string.format(S.kills, kills)
+        if bossTime then summary[#summary + 1] = string.format(S.bossTime, bossTime) end
         local info = table.concat(summary, "\n\n  ")
         local title = SurvivorConfig.damageReport
         local damage = (report and report ~= "" and report or title.empty)
             :gsub("^" .. title.title, "|cffffcc00" .. title.title .. "|r"):gsub("\n", "\n\n  ")
-        local rest = resting and "|cffffcc00휴식 안내|r · 확장 인벤토리에서 장비를 정리하세요.\n남은 장비는 다음 시작 지점에 보존 · 리롤 +" .. SurvivorConfig.rerollsPerStage .. " (최대 " .. SurvivorConfig.rerollCapacity .. ")" or ""
+        local rest = resting and string.format(S.rest, SurvivorConfig.rerollsPerStage, SurvivorConfig.rerollCapacity) or ""
         BlzFrameSetText(resultSummaryInfo, info)
         BlzFrameSetText(resultSummaryDamage, damage)
         BlzFrameSetText(resultSummaryRest, rest)
         resultPages = {[PAGE.summary] = info .. "\n\n" .. damage .. (rest ~= "" and "\n\n" .. rest or "")}
         if details then
-            local lines = {"|cffffcc00무기·진화|r"}
+            local lines = {T.weaponsHeading}
             for _, text in ipairs(details.weapons) do lines[#lines + 1] = text end
             resultPages[PAGE.weapons] = table.concat(lines, "\n")
-            lines = {"|cffffcc00장신구|r"}
-            if #details.trinkets == 0 then lines[#lines + 1] = "없음" end
+            lines = {T.trinketsHeading}
+            if #details.trinkets == 0 then lines[#lines + 1] = T.none end
             for _, text in ipairs(details.trinkets) do lines[#lines + 1] = text end
             resultPages[PAGE.trinkets] = table.concat(lines, "\n")
-            lines = {"단계 / 레벨 / 처치 / 시간 / 보스전 / 탈출 발동"}
+            local P = T.record
+            lines = {P.header}
             for i, record in ipairs(details.stages) do
-                lines[#lines + 1] = string.format("%d%s · Lv.%d · %d처치 · %d:%02d · %s · %d회", i, record.cleared and " 완료" or " 실패",
+                lines[#lines + 1] = string.format(P.row, i, record.cleared and P.cleared or P.failed,
                     record.level, record.kills, math.floor(record.duration / 60), math.floor(record.duration % 60),
-                    record.bossTime and string.format("%.1f초", record.bossTime) or "미등장", record.escapes or 0)
+                    record.bossTime and string.format(P.bossTime, record.bossTime) or P.noBoss, record.escapes or 0)
             end
             local first = details.firstEvolution
-            lines[#lines + 1] = first and string.format("첫 진화 %d:%02d · Lv.%d · %s", math.floor(first.time / 60), math.floor(first.time % 60), first.level, first.name) or "첫 진화: 없음"
-            lines[#lines + 1] = string.format("최대 관측: 적 %d · 전투 효과 %d (0.5초 간격) · 정지 시간 제외", details.peakEnemies or 0, details.peakVisuals or 0)
+            lines[#lines + 1] = first and string.format(P.firstEvolution, math.floor(first.time / 60), math.floor(first.time % 60), first.level, first.name) or P.noEvolution
+            lines[#lines + 1] = string.format(P.peaks, details.peakEnemies or 0, details.peakVisuals or 0)
             resultPages[PAGE.record] = table.concat(lines, "\n")
             journalPages, journalIndex, currentResultPage = {}, 1, 1
             journalChapters = details.journalChapters or {}
             if #journalChapters == 0 then
-                journalPages[1] = "아직 확인한 단서가 없습니다."
-                journalChapters = {{title = "수색 기록", pages = journalPages}}
+                journalPages[1] = T.journal.empty
+                journalChapters = {{title = T.journal.emptyTitle, pages = journalPages}}
             end
             resultPages[PAGE.journal] = journalChapters[1].pages[1]
-            resultPages[PAGE.record] = resultPages[PAGE.record] .. "\n그림자 탈출 발동 " .. (details.escapeUses or 0) .. "회"
+            resultPages[PAGE.record] = resultPages[PAGE.record] .. string.format(T.record.escapes, details.escapeUses or 0)
             local history = SurvivorConfig.damageHistory
-            resultPages[PAGE.hits] = string.format("|cffffcc00최근 %d초 · 최대 %d회 피격|r\n", history.window, history.entries) .. (details.damageHistory and details.damageHistory ~= "" and details.damageHistory or "기록된 피해 없음")
+            resultPages[PAGE.hits] = string.format(T.hits.heading, history.window, history.entries) .. (details.damageHistory and details.damageHistory ~= "" and details.damageHistory or T.hits.empty)
                 .. "\n\n" .. (details.damageHint or "")
         end
         for i, tab in ipairs(resultTabs) do BlzFrameSetEnable(tab.frame, resultPages[i] ~= nil) end
         RenderResultPage(reason == "defeated" and resultPages[PAGE.hits] and PAGE.hits or PAGE.summary)
         BlzFrameClearAllPoints(restartButton)
         BlzFrameSetPoint(restartButton, FRAMEPOINT_TOP, resultBackdrop, FRAMEPOINT_TOP, reason == "stage_clear" and 0 or 0.14, -0.290)
-        BlzFrameSetText(restartButton, reason == "stage_clear" and "다음 스테이지" or "설정 변경")
+        BlzFrameSetText(restartButton, reason == "stage_clear" and T.buttons.nextStage or T.buttons.settings)
         BlzFrameSetVisible(retrySame, reason ~= "stage_clear" and canRetryCallback ~= nil and canRetryCallback())
         BlzFrameSetEnable(restartButton, true)
         BlzFrameSetAlpha(restartButton, 255)

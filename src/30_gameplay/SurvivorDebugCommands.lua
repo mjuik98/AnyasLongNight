@@ -1,6 +1,6 @@
 -- "-hs" chat commands for playtest builds (SurvivorConfig.debugCommands). The trigger is
--- map-lifetime and registered once across restarts; the lifecycle passes a port for the
--- run record, the restart, the boss start and the damage board refresh.
+-- map-lifetime and registered once across restarts; the lifecycle passes a port for a
+-- snapshot of the run fields the commands read, the restart, the boss start and the board refresh.
 SurvivorDebugCommands = {}
 do
     local trigger = nil
@@ -11,7 +11,7 @@ do
         ["-hs additions"] = {"meteor", "thunderorb", "returnblade"},
     }
     local function Run(port, text)
-        local run = port.run()
+        local run = port.snapshot()
         if text == "-hs restart" then port.restart()
         elseif text == "-hs perf on" then SurvivorMetrics.Enable(true); print("[HS performance] 측정 시작 / -hs perf 로 확인")
         elseif text == "-hs perf off" then SurvivorMetrics.Enable(false); SurvivorMetrics.Report()

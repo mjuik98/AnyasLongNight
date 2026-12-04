@@ -146,7 +146,10 @@ do
         if pending ~= run.lastPendingCount then run.lastPendingCount = pending; TouchUI(); return true end
         return false
     end
-    function SurvivorEquipment.UIRevision()
+    -- Not a plain getter: reads the native bag and pending rewards, marks changed bag items'
+    -- tooltips dirty and bumps the revision on any change, then returns the revision the
+    -- loot and inventory views compare against. Call it only where shared state may change.
+    function SurvivorEquipment.ObserveBagRevision()
         if run.hero then
             local bag, _, capacity = ReadBag()
             ObserveBag(bag, capacity)

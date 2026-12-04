@@ -1,6 +1,6 @@
 -- Stage pacing: when the stage's encounters happen on the stage clock. Lava and swarm
 -- rush warnings, the regular waves, the elites and the boss's entry follow SurvivorConfig
--- (encounters[stage].lava, swarmRush, SpawnRate, eliteInterval, StageTiming). The run
+-- (encounters[stage].lava, swarmRush, SpawnRate, elite.interval, StageTiming). The run
 -- lifecycle owns the run table with these schedules (ResetStageClocks) and the tick order;
 -- it attaches the table and calls each step in its place of AnyasLongNight's Step.
 SurvivorStagePacing = {}
@@ -47,7 +47,7 @@ do
     -- One elite per elite interval until the boss time.
     function SurvivorStagePacing.SpawnElite(stageElapsed, timing)
         if not run.bossStarted and stageElapsed < timing.bossStart and stageElapsed >= run.nextElite then
-            run.nextElite = (math.floor(stageElapsed / SurvivorConfig.eliteInterval) + 1) * SurvivorConfig.eliteInterval
+            run.nextElite = (math.floor(stageElapsed / SurvivorConfig.elite.interval) + 1) * SurvivorConfig.elite.interval
             SurvivorCombat.Spawn(true)
         end
     end

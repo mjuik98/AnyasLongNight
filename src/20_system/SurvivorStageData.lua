@@ -4,6 +4,7 @@
 -- (spawns, search layout and mode, boss advantage, risk reward) stay in
 -- SurvivorConfig.encounters. Text that states a rule's number names it as {key}; the
 -- values below fill it from the rule at load, so a changed number never leaves stale text.
+-- texts also holds the words the run lifecycle and every UI module show (texts.ui).
 SurvivorStageData = {
     -- Stock models the stage scenes place (story props and their stage landmarks).
     models = {
@@ -48,6 +49,94 @@ SurvivorStageData = {
         },
         -- AnyasLongNight: the notice when a later stage begins and the hero is healed.
         stageHealed = "%s · 생명력 회복",
+        -- The interface's own words, one table per UI module.
+        ui = {
+            -- SurvivorResultUI: tabs, journal navigation, actions, titles and every page.
+            result = {
+                tabs = {summary = "요약", weapons = "무기", trinkets = "장신구", record = "기록", journal = "수색", hits = "피격"},
+                journal = {previousChapter = "이전 장", previousPage = "이전 쪽", nextPage = "다음 쪽", nextChapter = "다음 장",
+                    position = "%d/%d장 · %d/%d쪽", empty = "아직 확인한 단서가 없습니다.", emptyTitle = "수색 기록"},
+                buttons = {settings = "설정 변경", retrySame = "같은 설정으로 재도전", nextStage = "다음 스테이지"},
+                titles = {defeated = "흔적이 끊겼다 · 다시 도전해 보세요", boss_defeated = "수색 완료 · 이름 모를 언데드",
+                    timeout = "시간 초과 · 흔적이 식어 버렸다", ["error"] = "실행 오류 · 게임 메시지를 확인하세요"},
+                fallbackTitle = "플레이 종료", stageClearTitle = "경로 확보 · %s",
+                summary = {heading = "|cffffcc00진행 기록|r", stage = "스테이지  %d / %d",
+                    currentLevel = "현재 레벨 ", finalLevel = "종료 레벨 ", elapsed = "총 전투 시간  %d:%02d",
+                    kills = "처치  %d", bossTime = "보스 전투  %.1f초",
+                    rest = "|cffffcc00휴식 안내|r · 확장 인벤토리에서 장비를 정리하세요.\n남은 장비는 다음 시작 지점에 보존 · 리롤 +%d (최대 %d)"},
+                weaponsHeading = "|cffffcc00무기·진화|r", trinketsHeading = "|cffffcc00장신구|r", none = "없음",
+                record = {header = "단계 / 레벨 / 처치 / 시간 / 보스전 / 탈출 발동",
+                    row = "%d%s · Lv.%d · %d처치 · %d:%02d · %s · %d회", cleared = " 완료", failed = " 실패",
+                    bossTime = "%.1f초", noBoss = "미등장", firstEvolution = "첫 진화 %d:%02d · Lv.%d · %s",
+                    noEvolution = "첫 진화: 없음", peaks = "최대 관측: 적 %d · 전투 효과 %d (0.5초 간격) · 정지 시간 제외",
+                    escapes = "\n그림자 탈출 발동 %d회"},
+                hits = {heading = "|cffffcc00최근 %d초 · 최대 %d회 피격|r\n", empty = "기록된 피해 없음"},
+            },
+            -- SurvivorChoiceUI: growth cards, their reroll/exclude actions and gear reward cards.
+            choice = {
+                rerollHover = "|cffffdc69이 후보를 다시 추첨|r\n리롤 기회 1회를 사용합니다.",
+                excludeHover = "|cffffa54b이번 판에서 제외|r\n다시 등장하지 않습니다.",
+                gearHeading = "경로 확보 %d/%d · 회수한 장비 중 하나 선택",
+                gearNote = "보유 무기 연계·장비 교체 후보 우선 · 선택한 장비는 확장 인벤토리에서 장착",
+                gearHint = "클릭하여 장비 획득",
+                heading = "|cffffcc00레벨 %d · 무기 %d/%d · 장신구 %d/%d%s|r", weaponsFull = " · 신규 무기 획득 불가",
+                note = "제외: 새 후보·진화만 · 이번 판 재등장 없음", remaining = " · 이후 선택 %d회",
+                guaranteed = " · 강화·신규 후보 각 1장 보장", evolution = " · 최고 레벨 무기 진화",
+                counter = "|cffffcc00리롤 %d/%d · 제외 %d/%d|r",
+                exclude = "제외 (%d)", excludeUnavailable = "제외 불가",
+                reroll = "리롤 (%d)", rerollsSpent = "횟수 소진", rerollUnavailable = "후보 없음",
+                kinds = {evolution = "[무기 진화]", weapon = "[무기]", trinket = "[장신구]", recovery = "[회복]"},
+                evolutionFinal = "진화 선택 후 변경 불가", hint = "클릭하여 선택",
+            },
+            -- SurvivorLootUI: pickup mode, bag management and cleanup confirmation.
+            loot = {
+                pickup = "줍기: %s", pickupAll = "줍기: 전체", manage = "가방 정리",
+                help = "가방 장비 클릭: 보관 잠금 / 해제\n장착·잠금 장비는 삭제되지 않습니다.",
+                previous = "이전", following = "다음", common = "일반 정리", duplicate = "중복 정리",
+                keep = "보존", keepFamily = "보존: %s", others = "나머지 정리", cancel = "취소",
+                pending = "|cffffcc00미수령 보상 %d개 · 자동 소멸 없음|r", status = "%d/%d쪽 · %d/%d칸",
+                locked = "[잠금] ", stored = "[보관] ", confirm = "%s %d개 삭제",
+                kinds = {family = "%s 외", common = "일반", duplicate = "중복"},
+            },
+            -- SurvivorSetupUI: categories, guides, card states and the start controls.
+            setup = {
+                labels = {HERO = "영웅", DIFFICULTY = "난이도", WEAPON = "무기", TRINKET = "장신구"},
+                locked = "%s · 준비 중", choose = "%s 선택",
+                difficultyGuide = "처치한 적만큼 경험치를 획득합니다.\n왼쪽 목록에서 난이도를 고르세요.",
+                difficultyStats = "적 출현량 %.0f%%\n생명력 %.0f%% · 공격력 %.0f%%\n공격 속도 %.0f%% · 이동 속도 %.0f%%",
+                experience = "\n\n처치한 적만큼 경험치를 획득합니다.",
+                guide = "고른 %s를 Lv.1로 보유하고 시작합니다.\n왼쪽 목록에서 하나를 고르세요.",
+                startsOwned = "\n\nLv.1로 보유하고 시작합니다.", unselected = "미선택",
+                summaryOn = "이미 본 대화: 요약 보기", summaryOff = "이미 본 대화: 전체 보기",
+                start = "게임 시작", ready = "준비 완료", incomplete = "무기·장신구·난이도를\n모두 선택하세요.",
+                graphics = " · DE 그래픽 권장", reset = "초기화",
+            },
+            -- SurvivorNarrativeUI: story buttons and footers, and the combat preparation step.
+            narrative = {
+                talentPending = "|cffffcc00특성 포인트 전달 대기 · 가방 확인|r",
+                talentAvailable = "|cffffcc00특성 %d포인트 · 장비·특성에서 선택|r",
+                preparationInterrupted = "|cffffcc00준비 중단 · 가방을 닫아 주세요.|r\n그다음 ‘수색 시작’을 다시 눌러 주세요.",
+                closeBagFirst = "|cffffcc00가방을 먼저 닫아 주세요.|r\n수색 시작 전까지 시간은 멈춥니다.",
+                countdown = "|cffffcc00수색 시작까지\n%d|r",
+                startFailed = "|cffffcc00수색을 시작하지 못했습니다.|r\n‘수색 시작’을 다시 눌러 주세요.",
+                continue = "계속", nextLine = "다음 대사", skipScene = "장면 건너뛰기", start = "수색 시작",
+                conversationFooter = "|cff969696대사는 직접 넘깁니다 · F10 메뉴|r",
+                controls = "우클릭 이동 · 무기는 자동 공격 · F10 메뉴\n", showScene = "장면 보기",
+                mission = "|cff9bdbc0이번 목표|r\n", hint = "|cffffcc00구역 안내|r\n",
+            },
+            -- SurvivorUI: the combat HUD (boss bar, search ward), damage board title and risk button.
+            hud = {
+                enraged = "|cffff8060광폭화|r", ward = "|cff70e6cc수색 보호막 %.0f · %d초|r",
+                boardTitle = "%s S%d/%d · %d:%02d · 리롤 %d/%d", acceptRisk = "조사 수락",
+            },
+            -- SurvivorNativeLoadout: weapon titles, talent and shadow escape tooltips.
+            loadout = {
+                evolved = "%s · 진화", talentPending = "|n포인트 전달 대기: %d개",
+                escape = "치명적인 피해를 받을 시 %d%%의 생명력으로 생존합니다.|n주변 적이 적은 방향으로 최대 %d 거리 순간 이동하고, %g초|n동안 무적 상태가 됩니다.",
+                escapeTitle = "그림자 탈출 · %s", escapeActive = "보호 중 · %d초", escapeReady = "사용 가능",
+                escapeSpent = "소진 · 다음 스테이지에서 재충전",
+            },
+        },
     },
 }
 do

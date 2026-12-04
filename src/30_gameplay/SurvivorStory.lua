@@ -36,17 +36,15 @@ do
     -- Everything the story asks of the layers above it: the expedition's findings and
     -- journal notes, and the conversation/speech UI. Those modules load after the story,
     -- so each call is late-bound (the same port shape as SurvivorCombat's outside).
-    local outside = {
-        Journal = function(index) return SurvivorExpedition.Journal(index) end,
-        Finding = function(index) return SurvivorExpedition.GetFinding(index) end,
+    local outside = SurvivorUtil.LatePorts({
+        Journal = {"SurvivorExpedition", "Journal"}, Finding = {"SurvivorExpedition", "GetFinding"},
         -- A scene-specific reply when the expedition has one, otherwise its plain reply.
         Reply = function(index)
             return SurvivorExpedition.GetSceneReply and SurvivorExpedition.GetSceneReply(index)
                 or SurvivorExpedition.GetReply(index)
         end,
-        ClearSpeech = function() return SurvivorUI.ClearSpeech() end,
-        ShowConversation = function(...) return SurvivorUI.ShowConversation(...) end,
-    }
+        ClearSpeech = {"SurvivorUI", "ClearSpeech"}, ShowConversation = {"SurvivorUI", "ShowConversation"},
+    })
     function SurvivorStory.SetSummaryMode(enabled) summaryMode = enabled == true end
     function SurvivorStory.SetStage(index) run.currentStage = index end
     function SurvivorStory.Remember(speaker, text)

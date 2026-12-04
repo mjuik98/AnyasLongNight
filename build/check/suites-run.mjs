@@ -273,7 +273,7 @@ assert(warning.identifier=='hsEnemyRushWarning' and warning.hostile,'The warning
 assert(math.abs(warning.ax+c.distance)<1e-6 and warning.ay==0 and math.abs(warning.length-2*c.distance)<1e-6,
     'The lane starts off screen behind the hero and runs the same distance past it')
 local arrows=0
-for _,marker in ipairs(warning.markers)do if marker.model==SurvivorConfig.dashArrowModel then arrows=arrows+1;assert(marker.yaw==0)end end
+for _,marker in ipairs(warning.markers)do if marker.model==SurvivorConfig.dashArrow.model then arrows=arrows+1;assert(marker.yaw==0)end end
 assert(#warning.markers==3+arrows and arrows==math.floor(warning.length/c.arrowSpacing),'One lane, two edges and direction arrows')
 assert(warning.markers[1].matrixScale[2]==((c.columns-1)*c.spacing+2*c.hitRadius)/100,'The lane is as wide as the block can hit')
 assert(lastMessage:find('무리 돌진')and cues[1]=='elite')
@@ -294,7 +294,7 @@ SurvivorCombat.UpdateEnemies(now+0.5)
 local inside=0
 for _,u in ipairs(Rushers())do if math.abs(u.y)<=c.hitRadius then inside=inside+1 end end
 assert(inside==2*c.rows and #hits==inside and #flashes==inside,'Only paths crossing the hero hit it, and each hit flashes')
-assert(math.abs(hits[1].damage-SurvivorConfig.enemyDamage*units[hits[1].source].damageScale*c.damage)<1e-6)
+assert(math.abs(hits[1].damage-SurvivorConfig.meleeEnemy.damage*units[hits[1].source].damageScale*c.damage)<1e-6)
 assert(math.abs(flashes[1]-hits[1].damage/hero.maxLife)<1e-9,'The flash strength is damage over max HP')
 for _,u in ipairs(Rushers())do u.x=u.x+100 end
 SurvivorCombat.UpdateEnemies(now+1);assert(#hits==inside,'Each marcher hurts at most once')
@@ -519,7 +519,7 @@ CaptureMessages()
 `, [config,metrics,'src/20_system/RunSession.lua',lifecycle], String.raw`
 local finish=Internal('lifecycle','Finish')
 SetInternal('lifecycle','RefreshDamageBoard',function()Mark('board')end)
-SetInternal('lifecycle','ResultDetails',function()Mark('details');return {}end)
+SurvivorRunReport.Details=function()Mark('details');return {}end
 for _,label in ipairs({'expedition','board','details','report','panel','effects','story','inventory','camera','loadout','equipment','combat','stage','result'})do
     attempts,resumes,shownReason,failAt,messages={},0,nil,label,{}
     LifecycleRun().hero=CreateUnit(0,'hero',0,0,0);LifecycleRun().build={}
@@ -1071,7 +1071,7 @@ function BlzTriggerRegisterPlayerSyncEvent()end
 TrackPeriodic()
 function ALICE_DisableCallback()end
 SurvivorCombat={MaintainInventoryPause=function()end,IsClearing=function()return false end}
-SurvivorEquipment={Reconcile=function()return false,1 end,CollectRest=function()return false,1 end,UIRevision=function()return 1 end}
+SurvivorEquipment={Reconcile=function()return false,1 end,CollectRest=function()return false,1 end,ObserveBagRevision=function()return 1 end}
 SurvivorNativeLoadout={Refresh=function()end}
 SurvivorUI={SetRestInventoryVisible=function(value)restVisible=value end,InterruptCombatPreparation=function()interruptions=(interruptions or 0)+1 end}
 SurvivorLootUI={Init=function()end,Reset=function()end,
@@ -1653,10 +1653,10 @@ SurvivorEquipment.Reconcile()
 assert(item.description==item.tooltip and item.tooltip:find('모든 무기 피해 +5%',1,true),
     'An editor-provided item with stale text must receive the clean current description')
 assert(build.revision==revision,'External bag acquisition must not recalculate weapons')
-local ui=SurvivorEquipment.UIRevision();local writes=gearTooltipWrites
+local ui=SurvivorEquipment.ObserveBagRevision();local writes=gearTooltipWrites
 assert(SurvivorEquipment.ToggleLock(item))
 assert(item.tooltip:find('[보관 잠금]',1,true),'Keep the live lock status')
-assert(build.revision==revision and gearTooltipWrites==writes+1 and SurvivorEquipment.UIRevision()>ui,
+assert(build.revision==revision and gearTooltipWrites==writes+1 and SurvivorEquipment.ObserveBagRevision()>ui,
     'Locking changes only the selected tooltip and UI revision')
 writes=gearTooltipWrites
 for i=1,20 do SurvivorEquipment.Reconcile() end
@@ -1724,8 +1724,8 @@ assert(hero.bag[1] and SurvivorEquipment.PendingRewardCount()==0 and not hero.ba
 assert(SurvivorEquipment.ClaimReward("Hi04"))
 local pending
 for item,record in pairs(EquipmentRun().owned) do if record.pendingReward then pending=item end end
-ui=SurvivorEquipment.UIRevision();RemoveItem(assert(pending))
-assert(SurvivorEquipment.UIRevision()>ui and SurvivorEquipment.PendingRewardCount()==0,
+ui=SurvivorEquipment.ObserveBagRevision();RemoveItem(assert(pending))
+assert(SurvivorEquipment.ObserveBagRevision()>ui and SurvivorEquipment.PendingRewardCount()==0,
     'External removal of a pending reward must invalidate a paused inventory display')
 SurvivorEquipment.Cleanup()
 `);
