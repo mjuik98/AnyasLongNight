@@ -1660,7 +1660,7 @@ end
 local details={difficulty='쉬움',level=16,weapons={'잿불 화살'},trinkets={},stages={}}
 local report='누적 유효 피해'
 for index=1,6 do report=report..'\n무기 '..index..' '..index*1000 end
-state='STAGE_CLEAR';SurvivorUI.ShowResult('stage_clear',122,427,1,2,report,details)
+state='STAGE_CLEAR';SurvivorUI.ShowResult('stage_clear',{elapsed=122,kills=427,stage=1,bossTime=2,report=report,details=details})
 local info,damage,rest=frames.HSResultSummaryInfo,frames.HSResultSummaryDamage,frames.HSResultSummaryRest
 assert(info.visible and damage.visible and rest.visible and not frames.AnyasLongNightResultNote.visible)
 assert(info.vertical==TEXT_JUSTIFY_TOP and info.horizontal==TEXT_JUSTIFY_LEFT
@@ -1672,7 +1672,7 @@ local tabs=Internal('ui','resultTabs')
 ClickFrame(tabs[2].frame)
 assert(not info.visible and not damage.visible and not rest.visible and frames.AnyasLongNightResultNote.visible)
 ClickFrame(tabs[1].frame);assert(info.visible and damage.visible and rest.visible)
-state='FINISHED';SurvivorUI.ShowResult('timeout',180,427,1,60,'',details)
+state='FINISHED';SurvivorUI.ShowResult('timeout',{elapsed=180,kills=427,stage=1,bossTime=60,report='',details=details})
 assert(rest.text=='' and info.text:find('종료 레벨 16',1,true) and damage.text:find('없음',1,true),
     'Later results replace previous rest guidance and damage content')
 `);
@@ -1683,7 +1683,7 @@ SurvivorUI.Init(UIActions())
 state='FINISHED'
 local details={difficulty='보통',level=1,weapons={},trinkets={},stages={},journalChapters={
     {title='첫 수색',pages={'첫 장 요약','첫 장 대화'}},{title='두 번째 수색',pages={'둘째 장 요약','둘째 장 대화'}}}}
-SurvivorUI.ShowResult('boss_defeated',500,100,5,nil,'',details)
+SurvivorUI.ShowResult('boss_defeated',{elapsed=500,kills=100,stage=5,report='',details=details})
 local tab=Internal('ui','resultTabs')[5].frame
 ClickFrame(tab)
 local note=frames.AnyasLongNightResultNote.text

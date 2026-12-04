@@ -44,7 +44,7 @@ function SourceRange(first, last) {
 export const config = ['SurvivorConfig', 'SurvivorUtil', 'SurvivorStageData'].map(Source);
 export const metrics = Source('SurvivorMetrics');
 export const augments = SourceRange('SurvivorAugmentsData', 'SurvivorAugmentsText');
-export const combat = SourceRange('SurvivorCombatStatus', 'SurvivorCombat');
+export const combat = SourceRange('SurvivorCombatLedger', 'SurvivorCombat');
 export const uiModules = SourceRange('SurvivorScreenEffects', 'SurvivorUI');
 
 export const equipment = SourceRange('SurvivorEquipmentData', 'SurvivorEquipmentRewards');

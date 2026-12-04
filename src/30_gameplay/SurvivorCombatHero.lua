@@ -49,6 +49,8 @@ do
         return string.format(texts.recovery, heal)
             .. (run.survival.ward > 0 and string.format(texts.ward, run.survival.ward, config.wardDuration) or "")
     end
+    -- Drops the search ward (stage end) without touching the escape.
+    function SurvivorCombatHero.ClearWard() run.survival.ward, run.survival.wardUntil = 0, 0 end
     function SurvivorCombatHero.StageEscapeUses(index) return run.survival.stageEscapeUses[index] or 0 end
     function SurvivorCombatHero.DamageHistory()
         local lines, now = {}, RunSession.GetElapsed()
@@ -74,6 +76,11 @@ do
         end
         if effect then CleanupCall(errors, "escape effect", function() DestroyEffect(effect) end) end
         if #errors > 0 then error(table.concat(errors, "\n"), 0) end
+    end
+    -- Status upkeep: the ward and the shadow escape expire on the run clock.
+    function SurvivorCombatHero.Update(now)
+        if run.survival.ward > 0 and now >= run.survival.wardUntil then SurvivorCombatHero.ClearWard() end
+        if run.survival.escapeUntil > 0 and now >= run.survival.escapeUntil then SurvivorCombatHero.ClearEscape() end
     end
     local function EscapeLanding(source)
         local x, y = GetUnitX(run.hero), GetUnitY(run.hero)

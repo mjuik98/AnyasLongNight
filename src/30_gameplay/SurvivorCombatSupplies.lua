@@ -60,6 +60,15 @@ do
     function SurvivorCombatSupplies.ClearItems()
         while next(run.supplies.items) ~= nil do DiscardItem(next(run.supplies.items)) end
     end
+    -- A detached run's items (Cleanup already swapped in a fresh run): remove each one,
+    -- collecting failures in errors so every later cleanup step still runs.
+    function SurvivorCombatSupplies.ReleaseDetached(old, errors)
+        for item in pairs(old.supplies.items) do
+            if SurvivorUtil.ItemExists(item) then RunSession.Attempt(errors, "bonus item", function() RemoveItem(item) end) end
+        end
+    end
+    -- True while PurgeNearby removes crates: their deaths fire no weapon or set procs.
+    function SurvivorCombatSupplies.Purging() return run.supplies.purging end
     function SurvivorCombatSupplies.Collect(item)
         local record = run.supplies.items[item]
         if not record or not RunSession.IsRunning() or not Alive(run.hero) then return end
@@ -76,6 +85,7 @@ do
     end
     -- Collects nearby or pending pickups and expires old ones (also each status tick).
     function SurvivorCombatSupplies.UpdateItems(elapsed)
+        if next(run.supplies.items) == nil then return end
         local config, hx, hy = SurvivorConfig.bonusProps, GetUnitX(run.hero), GetUnitY(run.hero)
         for item, record in pairs(run.supplies.items) do
             -- An automatically consumed powerup may already have no native handle.

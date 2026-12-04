@@ -34,9 +34,31 @@ export function talentLua(data) {
         : '{' + Object.entries(value).map(([key,item]) => '[' + JSON.stringify(key) + ']=' + literal(item)).join(',') + '}';
     return 'ANYAS_LONG_NIGHT_TALENTS = ' + literal(data);
 }
-// Owned item rawcodes: trinkets HsT*, weapon gear Hs##, and set pieces by set code letter
-// (Anya e,i,t,b,a,n,c,v; Putress p,g,r,l,f,m; shared tag sets u,o,x,y,j,k,z,w).
-export const ownedItemPattern = /^H(?:sT[1-9AB]|[seitabnchvpgrlfmuoxyjkzw]\d{2})$/;
+// The set code letters of SurvivorEquipmentData.sets (code "He" -> "e"), evaluated from the
+// Lua data itself so a new set needs no change here. "s" stays reserved for single gear.
+function loadSetCodeLetters() {
+    const {lua,lauxlib,lualib,to_luastring,to_jsstring} = fengari;
+    const state = lauxlib.luaL_newstate(), letters = [];
+    lualib.luaL_openlibs(state);
+    try {
+        lua.lua_pushjsfunction(state, current => {
+            const code = to_jsstring(lua.lua_tostring(current, 1));
+            assert(/^H[a-z]$/.test(code) && code !== 'Hs' && !letters.includes(code[1]), 'Invalid or duplicate set code: ' + code);
+            letters.push(code[1]);
+            return 0;
+        });
+        lua.lua_setglobal(state, to_luastring('EmitSetCode'));
+        const source = fs.readFileSync(path.join(root, 'src/20_system/SurvivorEquipmentData.lua'), 'utf8')
+            + '\nfor _, set in pairs(SurvivorEquipmentData.sets) do EmitSetCode(set.code) end';
+        let status = lauxlib.luaL_loadbuffer(state, to_luastring(source), null, to_luastring('set codes'));
+        if (status === lua.LUA_OK) status = lua.lua_pcall(state, 0, 0, 0);
+        assert.equal(status, lua.LUA_OK, 'Cannot read set codes: ' + (status === lua.LUA_OK ? '' : to_jsstring(lua.lua_tostring(state, -1))));
+    } finally { lua.lua_close(state); }
+    assert(letters.length > 0, 'No equipment sets');
+    return letters.sort().join('');
+}
+// Owned item rawcodes: trinkets HsT*, single gear Hs## and set pieces <set code>##.
+export const ownedItemPattern = new RegExp(`^H(?:sT[1-9AB]|[s${loadSetCodeLetters()}]\\d{2})$`);
 // Evaluate only pure catalog/description code. No Warcraft gameplay natives run.
 // Runtime descriptions, native object tooltips and editor strings share one source.
 export function loadItemTooltipCatalog(snapshots = new Map()) {

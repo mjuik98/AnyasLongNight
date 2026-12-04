@@ -88,6 +88,54 @@ do
         BlzFrameSetEnable(frame, false)
         return frame
     end
+    -- Frame setters that skip the native call while the frame already shows the value. Each
+    -- UI module keeps its own cache: Reset() forgets every value (after the frames changed
+    -- elsewhere, e.g. a new run), Forget(frame, key) one of them (visible, text, enabled,
+    -- size or point).
+    function SurvivorUtil.FrameCache()
+        local states, cache = {}, {}
+        local function State(frame)
+            local state = states[frame]
+            if not state then state = {}; states[frame] = state end
+            return state
+        end
+        function cache.SetVisible(frame, visible)
+            local state = State(frame)
+            if state.visible ~= visible then BlzFrameSetVisible(frame, visible); state.visible = visible end
+        end
+        function cache.SetText(frame, text)
+            local state = State(frame)
+            if state.text ~= text then BlzFrameSetText(frame, text); state.text = text end
+        end
+        function cache.SetEnable(frame, enabled)
+            local state = State(frame)
+            if state.enabled ~= enabled then BlzFrameSetEnable(frame, enabled); state.enabled = enabled end
+        end
+        function cache.SetSize(frame, width, height)
+            local state = State(frame)
+            if state.width ~= width or state.height ~= height then
+                BlzFrameSetSize(frame, width, height); state.width, state.height = width, height
+            end
+        end
+        function cache.SetAbsPoint(frame, point, x, y)
+            local state = State(frame)
+            if state.point ~= point or state.x ~= x or state.y ~= y then
+                BlzFrameClearAllPoints(frame)
+                BlzFrameSetAbsPoint(frame, point, x, y); state.point, state.x, state.y = point, x, y
+            end
+        end
+        function cache.Forget(frame, key)
+            local state = states[frame]
+            if not state then return end
+            if key == "size" then state.width, state.height = nil, nil
+            elseif key == "point" then state.point, state.x, state.y = nil, nil, nil
+            else state[key] = nil end
+        end
+        function cache.Reset() states = {} end
+        -- The frame's remembered values, for a module's own derived values (reset with them).
+        cache.State = State
+        return cache
+    end
     -- A clicked button keeps focus, and hovering another one then flickers between the
     -- two highlights; toggling enable drops that focus.
     function SurvivorUtil.ReleaseFocus(frame)

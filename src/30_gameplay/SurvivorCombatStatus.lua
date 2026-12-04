@@ -17,8 +17,7 @@ do
     -- run.status, created by SurvivorCombat's NewRun: units whose status needs a tick update,
     -- set-frost stack holders and poisoned units.
     function SurvivorCombatStatus.NewState() return {units = {}, frost = {}, poison = {}} end
-    -- The current run table (SurvivorCombat's NewRun): unit records, derived stats, the damage
-    -- ledger and run.status.
+    -- The current run table (SurvivorCombat's NewRun): unit records, derived stats and run.status.
     function SurvivorCombatStatus.Attach(state) run = state end
     -- A removed or dead unit leaves every status list.
     function SurvivorCombatStatus.Forget(u)
@@ -224,7 +223,7 @@ do
                         SetUnitMoveSpeed(u, record.baseSpeed * (1 - strongest))
                     end
                     -- Count only the strongest source, with the original lexical tie break.
-                    if source and run.damageTotals[source] then run.damageTotals[source].slowSeconds = run.damageTotals[source].slowSeconds + dt end
+                    if source then SurvivorCombatLedger.AddSlow(source, dt) end
                     if next(record.slows) == nil then record.slows = nil end
                 end
                 EnemyColor(u, record)

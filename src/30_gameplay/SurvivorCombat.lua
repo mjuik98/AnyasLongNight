@@ -1,7 +1,8 @@
 -- ALICE owns scheduling, missile actors, target enumeration and zone pairs.
 -- The run owns every created unit/effect and removes them on finish/restart.
 -- This module keeps the run table, objects, hit pipeline, pause and lifecycle.
--- Weapon engines (SurvivorCombatWeapons), status effects (SurvivorCombatStatus), set/tag
+-- The damage ledger (SurvivorCombatLedger), weapon engines (SurvivorCombatWeapons with
+-- SurvivorCombatDelivery, SurvivorCombatSummons and SurvivorCombatProfiles), status effects (SurvivorCombatStatus), set/tag
 -- effects (SurvivorCombatSets), enemy hazards (SurvivorCombatHazards), supply crates
 -- (SurvivorCombatSupplies), hero survival (SurvivorCombatHero), enemy spawning/steering
 -- (SurvivorCombatEnemies), unit pauses and time stop (SurvivorCombatTime) and stage-end
@@ -12,6 +13,8 @@ do
     local Status, Sets, Hazards = SurvivorCombatStatus, SurvivorCombatSets, SurvivorCombatHazards
     local Supplies, Hero, Enemies = SurvivorCombatSupplies, SurvivorCombatHero, SurvivorCombatEnemies
     local Weapons, Time, Battlefield = SurvivorCombatWeapons, SurvivorCombatTime, SurvivorCombatBattlefield
+    local Delivery, Summons, Profiles = SurvivorCombatDelivery, SurvivorCombatSummons, SurvivorCombatProfiles
+    local Ledger = SurvivorCombatLedger
     local UnitTimeStopped, SetUnitPause, HostileStopped = Time.UnitTimeStopped, Time.SetUnitPause, Time.HostileStopped
     local ObjectTimeScale, TrackHostile = Time.ObjectTimeScale, Time.TrackHostile
     -- Everything combat asks of the layers above it: presentation (alerts, cues, lines and
@@ -37,49 +40,51 @@ do
     local function NewRun()
         return {
             hero = nil, stats = nil, bounds = nil, difficulty = SurvivorConfig.difficulties.normal,
-            onKill = nil, onDeath = nil, onBonus = nil,
+            onKill = nil, onDeath = nil, onBonus = nil, -- The run owner's hooks (Init).
             damageTrigger = nil, deathTrigger = nil, bonusPickupTrigger = nil, queryGroup = nil,
-            units = {}, objects = {}, hostileObjects = {}, candidatePool = {}, damageTotals = {},
+            units = {}, objects = {}, hostileObjects = {}, candidatePool = {},
             -- Stage progress and pause state.
             stage = 1, stageStarted = 0, enemyCount = 0, boss = nil, bossDefeated = false, eliteSerial = 0,
             frozen = false, inventoryFrozen = false, inventoryVitals = nil, warningUntil = 0, friendlyWarning = false,
             -- Hit pipeline flags for nested secondary/tag hits.
             hitSecondary = false, tagSecondary = false,
-            -- Each extracted module's own state: weapon clocks and summons (casts), breakable
-            -- supplies (supplies), time stop (timeStop), shadow escape, ward and damage log
-            -- (survival), set counters (sets) and status unit lists (status).
-            casts = Weapons.NewState(), supplies = Supplies.NewState(), timeStop = Time.NewState(),
+            -- Each extracted module's own state: weapon clocks and the shatter cooldown (casts),
+            -- live summons per weapon (summons), breakable supplies (supplies), time stop
+            -- (timeStop), shadow escape, ward and damage log (survival), set counters (sets)
+            -- and status unit lists (status).
+            damageTotals = Ledger.NewState(), -- The damage ledger (SurvivorCombatLedger).
+            casts = Weapons.NewState(), summons = Summons.NewState(), supplies = Supplies.NewState(), timeStop = Time.NewState(),
             survival = Hero.NewState(), sets = Sets.NewState(), status = Status.NewState(),
         }
     end
     local run = NewRun()
+    -- run.units[u]: one record per unit combat owns. Records have no constructor of their
+    -- own; this list is the one place that names every field and the module that writes it.
+    -- Other modules may read a field (the status fields above all), never write it.
+    --   every record:  alive (death trigger), cosmetic (an attached effect: Enemies traits,
+    --                  Supplies markers; whoever removes the unit destroys it).
+    --   hero:          enemy = false (Init).
+    --   enemy:         enemy, elite, boss, profile, damageScale, attackSpeed, nextShot,
+    --                  nextBlast (Enemies.Spawn); baseColor, baseSpeed, orderGroup, waypoint,
+    --                  moveY, nextTrait, shieldSource, releaseRush (Enemies); lastHit,
+    --                  lastWeapon (Hit); removeAt (death trigger).
+    --   time:          pauseReasons, nativePaused, timeStopUntil, timeStopStarted, stoppedFor (Time).
+    --   status:        slows, slowAmount, freezeUntil, freezeImmuneUntil, poison, poisonBy,
+    --                  poisonNext, poisonWeapon, poisonUntil, curse, curseUntil,
+    --                  reactionReady, displayColor, frostHits (Status; Sets adds frost stacks).
+    --   sets:          frostReady (Sets).
+    --   hazards:       special, patternCount, rush, rushExpires, supportAt (Hazards; Enemies
+    --                  schedules the first support wave and slows rushers via baseSpeed).
+    --   weapons:       fireFocus, fireFocusUntil, spearHits (Weapons evolution modes);
+    --                  dotMark (Delivery area marks).
+    --   supply crate:  bonus, expiresAt, removeAt (Supplies; dropped items keep their own
+    --                  records in run.supplies.items).
 
     local CleanupCall = RunSession.Attempt
     -- Damage, death and pickup events fire inside UnitDamageTarget hit loops, so
     -- RunSession.TriggerAction defers their failures to the session callback.
     local function HeroYaw() return GetUnitFacing(run.hero) * bj_DEGTORAD end
 
-
-    function SurvivorCombat.TrackWeapons(ids)
-        for _, id in ipairs(ids) do
-            if not run.damageTotals[id] then
-                run.damageTotals[id] = {damage = 0, stageDamage = 0, bossDamage = 0, slowSeconds = 0,
-                    ownedAt = RunSession.GetElapsed()}
-            end
-        end
-    end
-    function SurvivorCombat.DamageRows(ids)
-        local rows, now = {}, RunSession.GetElapsed()
-        for _, id in ipairs(ids) do
-            local data = run.damageTotals[id]
-            if data then
-                rows[#rows + 1] = {id = id, damage = data.damage, stageDamage = data.stageDamage,
-                    bossDamage = data.bossDamage, slowSeconds = data.slowSeconds,
-                    dps = data.damage / math.max(0.02, now - data.ownedAt)}
-            end
-        end
-        return rows
-    end
 
     local Alive = SurvivorUtil.UnitLive
     local function Enemy(u)
@@ -189,7 +194,7 @@ do
     local function DestroyObject(self)
         if self.cleaned then return end
         self.cleaned = true
-        if self.summon then run.casts.summons[self.weapon] = math.max(0, (run.casts.summons[self.weapon] or 0) - 1) end
+        if self.summon then Summons.Gone(self.weapon) end
         run.objects[self] = nil
         run.hostileObjects[self] = nil
         local errors, visual, lightning, markers = {}, self.visual, self.lightning, self.markers
@@ -309,11 +314,7 @@ do
             if RunSession.GetState() ~= "RUNNING" or not run.units[target] then return end
             local after = Alive(target) and math.max(0, GetWidgetLife(target)) or 0
             local actual = math.max(0, before - after)
-            local data = weapon and run.damageTotals[weapon]
-            if data then
-                data.damage, data.stageDamage = data.damage + actual, data.stageDamage + actual
-                if isBoss then data.bossDamage = data.bossDamage + actual end
-            end
+            Ledger.Record(weapon, actual, isBoss)
             if not RunSession.IsRunning() then return end -- No new procs once teardown is pending.
             if kind == nil and actual > 0 then Sets.SetHit(target, amount, weapon, baseAmount) end
             if status and kind == nil then Status.Apply(target, weapon, status, statusScale or 1) end
@@ -321,13 +322,12 @@ do
     end
     function SurvivorCombat.UpdateStatus(dt)
         if not RunSession.IsRunning() or not Alive(run.hero) then return end
-        if next(run.supplies.items) ~= nil then Supplies.UpdateItems(RunSession.GetElapsed()) end
+        Supplies.UpdateItems(RunSession.GetElapsed())
         Time.Update(RunSession.GetElapsed())
         local started, checked = SurvivorMetrics.Begin(), 0
         SurvivorMetrics.Count("status.calls")
         local now = RunSession.GetElapsed()
-        if run.survival.ward > 0 and now >= run.survival.wardUntil then run.survival.ward, run.survival.wardUntil = 0, 0 end
-        if run.survival.escapeUntil > 0 and now >= run.survival.escapeUntil then Hero.ClearEscape() end
+        Hero.Update(now)
         checked = Status.Update(now, dt)
         Sets.Update()
         -- Friendly effects switch to their warning alpha (ObjectStyle) while a warning is pending.
@@ -425,19 +425,8 @@ do
         for _, record in pairs(run.units) do if record.cosmetic then visuals = visuals + 1 end end
         return run.enemyCount, count, visuals
     end
-    function SurvivorCombat.DamageReport()
-        local rows = {}
-        for id, data in pairs(run.damageTotals) do rows[#rows + 1] = {id = id, damage = data.damage} end
-        table.sort(rows, function(a, b) return a.damage > b.damage or a.damage == b.damage and a.id < b.id end)
-        local lines = {}
-        for i = 1, #rows do
-            lines[#lines + 1] = SurvivorAugments.Get(rows[i].id).name .. string.format(" %.0f", rows[i].damage)
-        end
-        local text = SurvivorConfig.damageReport
-        return #lines > 0 and text.title .. "\n" .. table.concat(lines, "\n") or text.empty
-    end
     -- The extracted modules that keep stage-scoped state each reset their own sub-table.
-    local stageModules = {Weapons, Supplies, Sets, Hero}
+    local stageModules = {Ledger, Weapons, Supplies, Sets, Hero}
     local function BeginModuleStages(elapsed)
         for _, module in ipairs(stageModules) do module.BeginStage(elapsed) end
     end
@@ -446,7 +435,6 @@ do
         SurvivorCombat.ClearBattlefield()
         run.stage, run.stageStarted, run.enemyCount, run.boss, run.bossDefeated, run.warningUntil = index, elapsed, 0, nil, false, 0
         BeginModuleStages(elapsed)
-        for _, data in pairs(run.damageTotals) do data.stageDamage = 0 end
         -- Keep the same hero/XP/inventory and the same damage ledger across stages.
         SetUnitX(run.hero, (run.bounds.minX + run.bounds.maxX) / 2)
         SetUnitY(run.hero, (run.bounds.minY + run.bounds.maxY) / 2)
@@ -458,8 +446,12 @@ do
     end
     -- The extracted modules work on the current run table (records, objects, stats).
     local function AttachModules()
+        Ledger.Attach(run)
         Time.Attach(run)
         Battlefield.Attach(run)
+        Delivery.Attach(run)
+        Summons.Attach(run)
+        Profiles.Attach(run)
         Weapons.Attach(run)
         Status.Attach(run)
         Sets.Attach(run)
@@ -489,9 +481,7 @@ do
         run = NewRun()
         AttachModules()
         CleanupCall(errors, "time stop filter", function() Time.RefreshFilter(true) end)
-        for item in pairs(old.supplies.items) do
-            if SurvivorUtil.ItemExists(item) then CleanupCall(errors, "bonus item", function() RemoveItem(item) end) end
-        end
+        Supplies.ReleaseDetached(old, errors)
         for object in pairs(old.objects) do
             if not CleanupCall(errors, "actor", function() ALICE_Kill(object) end) then
                 -- ALICE_Kill clears its actor only after the object's destroy method.
@@ -512,14 +502,20 @@ do
         if oldGroup ~= nil then CleanupCall(errors, "query group", function() DestroyGroup(oldGroup) end) end
         if #errors > 0 then error(table.concat(errors, "\n"), 0) end
     end
-    function SurvivorCombat.Init(unit, buildStats, arena, killCallback, deathCallback, difficultyId, bonusCallback)
+    -- The run owner's settings and hooks, by name: difficulty (an id, "normal" when absent),
+    -- onKill(dead, elite, boss), onDeath() for the hero and onBonus(kind) for a supply pickup.
+    -- A hook may be absent; an unknown name stops here instead of being silently ignored.
+    local OWNER_KEYS = {difficulty = true, onKill = true, onDeath = true, onBonus = true}
+    function SurvivorCombat.Init(unit, buildStats, arena, owner)
         assert(run.hero == nil, "Combat must be cleaned before reinitializing")
+        owner = owner or {}
         -- Own the hero before any validation can fail, so Cleanup removes it.
-        run.hero, run.stats, run.bounds, run.onKill, run.onDeath = unit, buildStats, arena, killCallback, deathCallback
+        run.hero, run.stats, run.bounds, run.onKill, run.onDeath = unit, buildStats, arena, owner.onKill, owner.onDeath
         run.units[run.hero] = {enemy = false, alive = true}
-        run.difficulty = assert(SurvivorConfig.difficulties[difficultyId or "normal"], "Invalid combat difficulty")
+        for key in pairs(owner) do assert(OWNER_KEYS[key], "Unknown combat owner setting " .. tostring(key)) end
+        run.difficulty = assert(SurvivorConfig.difficulties[owner.difficulty or "normal"], "Invalid combat difficulty")
         AttachModules()
-        run.onBonus = bonusCallback
+        run.onBonus = owner.onBonus
         BeginModuleStages(RunSession.GetElapsed()) -- The run's first stage.
         run.stats.nativeRegenerationPaused, run.stats.combatPaused = false, false
         SurvivorAugments.ApplyHeroRegeneration(run.hero, run.stats)
@@ -554,8 +550,7 @@ do
             local record = run.units[dead]
             if not record or not record.alive then return end
             record.alive = false
-            run.timeStop.units[dead] = nil
-            if record.timeStopUntil then SetUnitTimeScale(dead, 1) end
+            Time.Forget(dead, record)
             if record.enemy then Status.Color(dead, record, false) end
             Status.Forget(dead)
             if record.cosmetic then DestroyEffect(record.cosmetic); record.cosmetic = nil end
@@ -567,7 +562,7 @@ do
                 if record.boss then run.bossDefeated = true end
                 -- A failed death proc must not cancel this kill's reward; report it afterwards.
                 local procOk, procError = true, nil
-                if RunSession.IsRunning() and not run.supplies.purging then
+                if RunSession.IsRunning() and not Supplies.Purging() then
                     procOk, procError = pcall(function() Weapons.EnemyDeath(dead, record); Sets.StatusDeath(dead, record) end)
                 end
                 -- Finish is deferred to Step; never tear down combat during a Hit loop.
@@ -584,10 +579,10 @@ do
     local primitives = {
         Enemy = Enemy, AttackTarget = AttackTarget, GroundTarget = GroundTarget, GroundEnemy = GroundEnemy,
         UnitTimeStopped = UnitTimeStopped, HostileStopped = HostileStopped,
-        SetUnitPause = SetUnitPause, UnitTime = Time.UnitTime, ObjectStyle = ObjectStyle,
-        Hit = Hit, AreaHit = Weapons.AreaHit, HurtHero = Hero.HurtHero, Residue = Weapons.Residue, StopUnitTime = Time.StopUnitTime,
+        SetUnitPause = SetUnitPause, UnitTime = Time.UnitTime, JoinTimeStop = Time.JoinTimeStop, ObjectStyle = ObjectStyle,
+        Hit = Hit, AreaHit = Delivery.AreaHit, HurtHero = Hero.HurtHero, Residue = Delivery.Residue, StopUnitTime = Time.StopUnitTime,
         Candidates = Candidates, AreaCandidates = AreaCandidates, ReleaseCandidates = ReleaseCandidates,
-        ImpactPoint = ImpactPoint, FaceMissile = FaceMissile, ProcVisual = Weapons.ProcVisual, FallPayload = Weapons.FallPayload,
+        ImpactPoint = ImpactPoint, FaceMissile = FaceMissile, ProcVisual = Delivery.ProcVisual, FallPayload = Delivery.FallPayload,
         CreateObject = CreateObject, DestroyObject = DestroyObject, OwnActor = OwnActor, StartActor = StartActor, ZoneLifetime = ZoneLifetime,
         WarningStrip = WarningStrip, SegmentDistanceSquared = SegmentDistanceSquared, MoveEnemy = Enemies.Move, SpawnEnemy = Enemies.Spawn,
         HeroYaw = HeroYaw, MeleeGuard = Sets.MeleeGuard, Outside = outside,
@@ -600,6 +595,9 @@ do
         ExtendWarning = function(untilTime) run.warningUntil = math.max(run.warningUntil, untilTime) end,
     }
     Time.Bind(primitives)
+    Delivery.Bind(primitives)
+    Summons.Bind(primitives)
+    Profiles.Bind(primitives)
     Weapons.Bind(primitives)
     Status.Bind(primitives)
     Sets.Bind(primitives)
@@ -619,4 +617,5 @@ do
     SurvivorCombat.IsClearing, SurvivorCombat.ClearBattlefieldAsync = Battlefield.IsClearing, Battlefield.ClearAsync
     SurvivorCombat.ClearBattlefield = Battlefield.Clear
     SurvivorCombat.CastWeapon, SurvivorCombat.TickWeapons, SurvivorCombat.CastWeapons = Weapons.CastWeapon, Weapons.TickWeapons, Weapons.CastWeapons
+    SurvivorCombat.TrackWeapons, SurvivorCombat.DamageRows, SurvivorCombat.DamageReport = Ledger.Track, Ledger.Rows, Ledger.Report
 end

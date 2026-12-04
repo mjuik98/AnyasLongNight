@@ -78,6 +78,15 @@ do
         Status.Color(u, record, true)
         if record.cosmetic then BlzSetSpecialEffectTimeScale(record.cosmetic, 0) end
     end
+    -- A unit spawned during a time stop joins it (a boss for its shorter stop).
+    local function JoinTimeStop(u, record)
+        StopUnitTime(u, record, record.boss and run.timeStop.bossUntil or run.timeStop.untilTime)
+    end
+    -- A dead unit leaves the time stop; its native time scale returns for the death animation.
+    local function ForgetUnitTime(u, record)
+        run.timeStop.units[u] = nil
+        if record.timeStopUntil then SetUnitTimeScale(u, 1) end
+    end
     local function ReleaseUnitTime(u, record, now)
         local duration = math.max(0, math.min(now, record.timeStopUntil) - record.timeStopStarted)
         record.stoppedFor = (record.stoppedFor or 0) + duration
@@ -132,5 +141,6 @@ do
     SurvivorCombatTime.UnitTime, SurvivorCombatTime.HostileStopped = UnitTime, HostileStopped
     SurvivorCombatTime.ObjectTimeScale, SurvivorCombatTime.TrackHostile = ObjectTimeScale, TrackHostile
     SurvivorCombatTime.StopUnitTime, SurvivorCombatTime.RefreshFilter = StopUnitTime, RefreshTimeStopFilter
+    SurvivorCombatTime.JoinTimeStop, SurvivorCombatTime.Forget = JoinTimeStop, ForgetUnitTime
     SurvivorCombatTime.Update, SurvivorCombatTime.Reset = UpdateTimeStop, ResetTimeStop
 end

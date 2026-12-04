@@ -37,7 +37,7 @@ do
         Hero.ClearEscape()
         Supplies.ClearItems()
         Time.Reset()
-        run.survival.ward, run.survival.wardUntil = 0, 0
+        Hero.ClearWard()
     end
     function SurvivorCombatBattlefield.IsClearing() return clearing end
     function SurvivorCombatBattlefield.ClearAsync(onComplete)

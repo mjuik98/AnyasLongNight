@@ -7,14 +7,15 @@ do
     local run = nil
     local Status, Hazards = SurvivorCombatStatus, SurvivorCombatHazards
     local Alive = SurvivorUtil.UnitLive
-    local Enemy, UnitTime, UnitTimeStopped, StopUnitTime, SegmentDistanceSquared, HurtHero
+    local Enemy, UnitTime, UnitTimeStopped, JoinTimeStop, SegmentDistanceSquared, HurtHero
     -- Rotation state survives runs: owner slots are configured once per map.
     local enemyOwners, enemyOwnerSerial = nil, 0
     local orderSerial, orderPhase = 0, 0
     local moveOrder, attackOrder -- Constant order ids, read once on attach instead of every enemy tick.
     function SurvivorCombatEnemies.Bind(combat)
         Enemy, UnitTime, UnitTimeStopped = combat.Enemy, combat.UnitTime, combat.UnitTimeStopped
-        StopUnitTime, SegmentDistanceSquared, HurtHero = combat.StopUnitTime, combat.SegmentDistanceSquared, combat.HurtHero
+        JoinTimeStop = combat.JoinTimeStop
+        SegmentDistanceSquared, HurtHero = combat.SegmentDistanceSquared, combat.HurtHero
     end
     -- The run table owned by SurvivorCombat (hero, units, stage, boss, enemyCount, ...).
     function SurvivorCombatEnemies.Attach(state)
@@ -149,7 +150,7 @@ do
         ALICE_AddIdentifier(enemy, "hsEnemy", "unit")
         orderSerial = orderSerial % SurvivorConfig.enemyOrderGroups + 1
         run.units[enemy].orderGroup = orderSerial
-        StopUnitTime(enemy, run.units[enemy], isBoss and run.timeStop.bossUntil or run.timeStop.untilTime)
+        JoinTimeStop(enemy, run.units[enemy])
         if profile then Move(enemy, run.units[enemy], GetUnitX(run.hero), GetUnitY(run.hero), 0, true)
         else IssueTargetOrder(enemy, "attack", run.hero) end
         return true, enemy

@@ -13,20 +13,14 @@ do
     end
     local page, expanded, inventoryOpen, preview = 1, false, false, nil
     local nativeDetailsVisible = false
-    local rendered, lastRevision, bagList, bagCount, bagCapacity = {}, nil, {}, 0, 0
+    local lastRevision, bagList, bagCount, bagCapacity = nil, {}, 0, 0
     local expeditionView
     -- Local rendering only: the native panels are observed on the local client.
     function SurvivorLootUI.IsExpanded() return expanded and inventoryOpen end
     local ValidFrame = SurvivorUtil.ValidFrame
-    local function Set(frame, property, value)
-        local cached = rendered[frame]
-        if not cached then cached = {}; rendered[frame] = cached end
-        if cached[property] == value then return end
-        if property == "text" then BlzFrameSetText(frame, value)
-        elseif property == "visible" then BlzFrameSetVisible(frame, value)
-        else BlzFrameSetEnable(frame, value) end
-        cached[property] = value
-    end
+    local frames = SurvivorUtil.FrameCache()
+    local setters = {text = frames.SetText, visible = frames.SetVisible, enabled = frames.SetEnable}
+    local function Set(frame, property, value) setters[property](frame, value) end
     -- Loot controls lay out from their parent's top-left corner.
     local function Text(parent, name, width, height, x, y)
         return SurvivorUtil.TextFrame(parent, name, width, height, x, y, FRAMEPOINT_TOPLEFT)
@@ -44,7 +38,7 @@ do
         -- Map lifetime: Init runs only once.
         SurvivorUtil.BindFrameEvent(triggers, frame, FRAMEEVENT_CONTROL_CLICK, function()
             SurvivorUtil.ReleaseFocus(frame)
-            if rendered[frame] then rendered[frame].enabled = nil end
+            frames.Forget(frame, "enabled")
             local state = RunSession.GetState()
             if SharedModalVisible() or RunSession.IsPending() then return end
             if state ~= "RUNNING" and state ~= "INVENTORY" and state ~= "STAGE_CLEAR" then return end
@@ -208,7 +202,8 @@ do
         nativeDetailsVisible = false
         familyIndex = 1
         lastPending = nil
-        rendered, lastRevision, bagList, expeditionView = {}, nil, nil, nil
+        frames.Reset()
+        lastRevision, bagList, expeditionView = nil, nil, nil
         if root then Set(root, "visible", false) end
     end
 end

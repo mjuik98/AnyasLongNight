@@ -22,7 +22,6 @@ do
     local wardText, wardTextCache, essentialLayout
     local bossSnapshot
     local speechTimer, speechTimerPaused
-    local frameCache = {}
     -- The panels that load after this module (loot controls, setup screen, native loadout),
     -- late-bound in this one place. The bound UI modules reach them only through Bind.
     local later = {
@@ -40,32 +39,9 @@ do
     SurvivorUI.HitFlash = SurvivorScreenEffects.HitFlash
     SurvivorUI.ResetScreenEffects = SurvivorScreenEffects.Reset
     SurvivorUI.Say, SurvivorUI.Notify, SurvivorUI.Alert = Speech.Say, Speech.Notify, Speech.Alert
-    local function FrameState(frame)
-        local state = frameCache[frame]
-        if not state then state = {}; frameCache[frame] = state end
-        return state
-    end
-    local function SetVisible(frame, visible)
-        local state = FrameState(frame)
-        if state.visible ~= visible then BlzFrameSetVisible(frame, visible); state.visible = visible end
-    end
-    local function SetText(frame, text)
-        local state = FrameState(frame)
-        if state.text ~= text then BlzFrameSetText(frame, text); state.text = text end
-    end
-    local function SetSize(frame, width, height)
-        local state = FrameState(frame)
-        if state.width ~= width or state.height ~= height then
-            BlzFrameSetSize(frame, width, height); state.width, state.height = width, height
-        end
-    end
-    local function SetAbsPoint(frame, point, x, y)
-        local state = FrameState(frame)
-        if state.point ~= point or state.x ~= x or state.y ~= y then
-            BlzFrameClearAllPoints(frame)
-            BlzFrameSetAbsPoint(frame, point, x, y); state.point, state.x, state.y = point, x, y
-        end
-    end
+    -- The hub's change-only frame setters, shared with the modules it binds.
+    local frames = SurvivorUtil.FrameCache()
+    local SetVisible, SetText, SetSize, SetAbsPoint = frames.SetVisible, frames.SetText, frames.SetSize, frames.SetAbsPoint
     function SurvivorUI.ClearSpeech()
         Board.RestoreMinimize()
         Speech.Clear()
@@ -93,7 +69,7 @@ do
         local text = visible and SurvivorExpedition.Status(Speech.IsSpeaking()) or ""
         visible = visible and text ~= ""
         local top = Speech.BelowNotice()
-        local cached = FrameState(expeditionText)
+        local cached = frames.State(expeditionText)
         if cached.wrapText ~= text then
             cached.wrapText = text
             cached.wrapHeight = math.min(0.128, math.max(0.041, Speech.WrappedLines(text) * 0.0125 + 0.006))
@@ -210,7 +186,7 @@ do
         -- Reuse the one map-lifetime handle after a failed run; never duplicate it.
         if speechTimer == nil then speechTimer = CreateTimer(); speechTimerPaused = true end
         if speechTimerPaused then
-            frameCache = {}
+            frames.Reset()
             TimerStart(speechTimer, 0.1, true, SpeechTick)
             speechTimerPaused = false
         end
@@ -387,7 +363,9 @@ do
         -- Only presentation follows local native panel visibility; the rest pause stays synchronized.
         SetVisible(resultBackdrop, not open)
     end
-    function SurvivorUI.ShowResult(reason, elapsed, kills, stage, bossTime, report, details)
+    -- reason: defeated, timeout, boss_defeated, stage_clear or error. record: {elapsed, kills,
+    -- stage, bossTime, report, details}; only elapsed and kills are required.
+    function SurvivorUI.ShowResult(reason, record)
         SurvivorUI.SetTimeStopFilter(false, true)
         Choice.ResetFeedback()
         StopIntro()
@@ -396,7 +374,7 @@ do
         restVisible = reason == "stage_clear"
         DisplayDamageBoard(true)
         Choice.HideForResult()
-        Result.Show(reason, elapsed, kills, stage, bossTime, report, details, restVisible)
+        Result.Show(reason, record, restVisible)
         SetVisible(resultBackdrop, true)
         BlzFrameSetVisible(shade, not restVisible)
         BlzFrameSetAlpha(shade, 185)

@@ -204,7 +204,7 @@ function SetLocal(fn,key,v) local _,f,i=Up(fn,key); assert(f,"Missing upvalue ".
 -- write needs exactly one cell. Vendor (ALICE) internals keep using Local/SetLocal.
 local internalFiles = {
     lifecycle = {"AnyasLongNight", "SurvivorSetup"}, progression = {"SurvivorProgression"},
-    debug = {"SurvivorDebugCommands"}, combat = {"SurvivorCombat", "SurvivorCombatWeapons", "SurvivorCombatTime", "SurvivorCombatBattlefield"},
+    debug = {"SurvivorDebugCommands"}, combat = {"SurvivorCombat", "SurvivorCombatWeapons", "SurvivorCombatDelivery", "SurvivorCombatSummons", "SurvivorCombatProfiles", "SurvivorCombatTime", "SurvivorCombatBattlefield"},
     sets = {"SurvivorCombatSets"}, status = {"SurvivorCombatStatus"}, hazards = {"SurvivorCombatHazards"},
     ui = {"SurvivorUI", "SurvivorResultUI", "SurvivorChoiceUI"}, narrative = {"SurvivorNarrativeUI"}, speech = {"SurvivorSpeech"},
     screen = {"SurvivorScreenEffects"}, board = {"SurvivorDamageBoard"}, hud = {"SurvivorNativeHUD"},
@@ -302,7 +302,7 @@ function NewCombat(weapon)
     world,actors,hits={}, {}, {}; state="RUNNING"; now=0
     local hero=CreateUnit(0,"hero",0,0,0)
     local build=SurvivorAugments.NewBuild(weapon,nil,SurvivorConfig.weapons[weapon].hero)
-    SurvivorCombat.Init(hero,build.stats,{minX=-5000,maxX=5000,minY=-5000,maxY=5000},nil,nil,"normal")
+    SurvivorCombat.Init(hero,build.stats,{minX=-5000,maxX=5000,minY=-5000,maxY=5000},{difficulty="normal"})
     SurvivorCombat.TrackWeapons({weapon})
     return hero,build,CombatRun().units
 end

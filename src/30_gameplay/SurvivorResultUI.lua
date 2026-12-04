@@ -146,9 +146,12 @@ do
     function SurvivorResultUI.HideActions() BlzFrameSetVisible(restartButton, false) end
     local titles = {defeated = "흔적이 끊겼다 · 다시 도전해 보세요", boss_defeated = "수색 완료 · 이름 모를 언데드",
         timeout = "시간 초과 · 흔적이 식어 버렸다", ["error"] = "실행 오류 · 게임 메시지를 확인하세요"}
-    -- Fills every page from the run record and opens the summary (or the hit log after a
-    -- defeat). resting: a stage-clear rest screen, which keeps the run's level "current".
-    function SurvivorResultUI.Show(reason, elapsed, kills, stage, bossTime, report, details, resting)
+    -- Fills every page from the run record (SurvivorUI.ShowResult) and opens the summary (or
+    -- the hit log after a defeat). resting: a stage-clear rest screen, which keeps the run's
+    -- level "current".
+    function SurvivorResultUI.Show(reason, record, resting)
+        local elapsed, kills, stage, bossTime = record.elapsed, record.kills, record.stage, record.bossTime
+        local report, details = record.report, record.details
         journalPages, journalIndex, currentResultPage = {}, 1, 1
         journalChapters, journalChapter = {}, 1
         resultTabs[PAGE.journal].label = tabs[PAGE.journal].label

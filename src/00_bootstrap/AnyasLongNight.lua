@@ -101,6 +101,13 @@ do
         return details
     end
 
+    -- What the result screen shows of the run (SurvivorUI.ShowResult): time, kills, stage,
+    -- boss fight, the damage report and the details (ResultDetails; nil without a hero).
+    local function ResultRecord(report, details)
+        local elapsed = RunSession.GetElapsed()
+        return {elapsed = elapsed, kills = run.kills, stage = run.stage,
+            bossTime = run.bossEngagedAt and elapsed - run.bossEngagedAt or nil, report = report, details = details}
+    end
     local Attempt = RunSession.Attempt
     -- The one subsystem teardown list for finish, failed startup and restart. Every
     -- step is attempted; a restart also clears the per-run story and expedition records.
@@ -142,11 +149,9 @@ do
         if ok then details = value end
         ok, value = Attempt(errors, "damage report", SurvivorCombat.DamageReport)
         if ok then report = value end
-        local bossTime = run.bossEngagedAt and RunSession.GetElapsed() - run.bossEngagedAt or nil
+        local record = ResultRecord(report, details)
         CleanupRun(errors)
-        Attempt(errors, "result UI", function()
-            SurvivorUI.ShowResult(#errors > 0 and "error" or reason, RunSession.GetElapsed(), run.kills, run.stage, bossTime, report, details)
-        end)
+        Attempt(errors, "result UI", function() SurvivorUI.ShowResult(#errors > 0 and "error" or reason, record) end)
         -- Surface every failure only after all cleanup and the result fallback were tried.
         if #errors > 0 then error(table.concat(errors, "\n"), 0) end
     end
@@ -159,9 +164,7 @@ do
         assert(SurvivorEquipment.ClaimReward(id), "Boss reward could not be granted")
         run.transition = "result" -- The result screen's next-stage action continues the sequence.
         SurvivorUI.HidePanel()
-        local elapsed = RunSession.GetElapsed()
-        SurvivorUI.ShowResult("stage_clear", elapsed, run.kills, run.stage,
-            run.bossEngagedAt and elapsed - run.bossEngagedAt or nil, SurvivorCombat.DamageReport(), ResultDetails(true))
+        SurvivorUI.ShowResult("stage_clear", ResultRecord(SurvivorCombat.DamageReport(), ResultDetails(true)))
         return true
     end
     local function ChooseEventGear(index)
@@ -407,10 +410,11 @@ do
         run.hero = CreateUnit(SurvivorUtil.Owner(), SurvivorConfig.heroes[heroId].unitId, x, y, 270)
         assert(run.hero ~= nil, "Hero object ID is missing")
         -- Combat takes ownership immediately, including during partial startup failure.
-        SurvivorCombat.Init(run.hero, run.stats, arena, OnKill, function()
+        SurvivorCombat.Init(run.hero, run.stats, arena, {
+            difficulty = difficulty, onKill = OnKill, onBonus = SurvivorProgression.SupplyReward,
             -- Defer teardown: the death can fire inside a weapon or enemy callback.
-            RunSession.RequestFinish("defeated")
-        end, difficulty, SurvivorProgression.SupplyReward)
+            onDeath = function() RunSession.RequestFinish("defeated") end,
+        })
         PrepareHero(heroId)
         -- Listener order: Combat.Init above created the supply pickup trigger first,
         -- so EVENT_PLAYER_UNIT_PICKUP_ITEM reaches Combat (bonus items) before
@@ -468,7 +472,7 @@ do
             -- Errors before RunSession.Start acquired its hooks need explicit cleanup.
             local errors = {}
             CleanupRun(errors)
-            Attempt(errors, "result UI", function() SurvivorUI.ShowResult("error", RunSession.GetElapsed(), run.kills) end)
+            Attempt(errors, "result UI", function() SurvivorUI.ShowResult("error", {elapsed = RunSession.GetElapsed(), kills = run.kills}) end)
             for _, failure in ipairs(errors) do print("[AnyasLongNight cleanup] " .. failure) end
         end
         return ok

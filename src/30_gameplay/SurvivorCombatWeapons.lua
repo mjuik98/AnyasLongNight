@@ -1,7 +1,9 @@
--- Weapon engines: each firing engine's cast, its actors (missiles, zones, blades, strikes,
--- throws, summons, orbs, shards) and the shared delivery helpers (area hits, residues,
--- falling payloads, proc visuals). SurvivorCombat owns the run table, the object registry
--- and the hit pipeline; it binds those primitives once and attaches each run table.
+-- Weapon engines: the cast guard, cooldown clocks, extra attacks and evolution modes, and
+-- the hero-centred engines with their actors (missile, zone, chain, orbit, strike, cone,
+-- pierce). The shared actors live in SurvivorCombatDelivery, the summon engine in
+-- SurvivorCombatSummons and the target-profile engines (nova, field, meteor, orb,
+-- boomerang) in SurvivorCombatProfiles. SurvivorCombat owns the run table, the object
+-- registry and the hit pipeline; it binds those primitives once and attaches each run table.
 -- Every engine registers cast(id, shot) in this module's casts table; the engine settings
 -- in SurvivorConfig.weaponEngines stay data. shot is nil for the weapon's own cast (its
 -- live stats), or a multicast extra attack {weapon = snapshot, index}.
@@ -13,7 +15,10 @@ do
     local ActorStep = SurvivorUtil.ActorStep
     local Status, Sets = SurvivorCombatStatus, SurvivorCombatSets
     local engines = SurvivorConfig.weaponEngines
-    local motion, summonMotion = SurvivorConfig.weaponMotion, SurvivorConfig.weaponMotion.summon
+    local motion = SurvivorConfig.weaponMotion
+    local Delivery = SurvivorCombatDelivery
+    local MoveMissile, SpreadPoint, Throw = Delivery.MoveMissile, Delivery.SpreadPoint, Delivery.Throw
+    local AreaHit, FallPayload = Delivery.AreaHit, Delivery.FallPayload
     local casts = {} -- engine name -> cast(id, shot)
     local Enemy, AttackTarget, GroundTarget, GroundEnemy, HeroYaw
     local Hit, Candidates, AreaCandidates, ReleaseCandidates, ImpactPoint, FaceMissile
@@ -26,19 +31,13 @@ do
         SegmentDistanceSquared = combat.SegmentDistanceSquared
     end
     -- The run table owned by SurvivorCombat (hero, stats, units, objects, bounds and run.casts).
-    -- run.casts: clocks[id] (cooldown time since the last cast, reset each stage),
-    -- live summons per weapon and the shatter cooldown.
-    function SurvivorCombatWeapons.NewState() return {clocks = {}, summons = {}, shatterReady = 0} end
+    -- run.casts: clocks[id] (cooldown time since the last cast, reset each stage) and the
+    -- shatter cooldown.
+    function SurvivorCombatWeapons.NewState() return {clocks = {}, shatterReady = 0} end
     function SurvivorCombatWeapons.Attach(state) run = state end
-    -- A stage restarts every weapon cooldown; summons and the shatter cooldown carry over.
+    -- A stage restarts every weapon cooldown; the shatter cooldown carries over.
     function SurvivorCombatWeapons.BeginStage() run.casts.clocks = {} end
-    local Throw, AreaHit, Residue, FallPayload, Shatter
-    -- The hit kind of an area object: setProc "tag" marks an attack-tag set extra, any
-    -- other setProc or secondary an extra hit, otherwise the weapon's primary hit.
-    local function HitKind(object)
-        if object.setProc == "tag" then return "tag" end
-        return (object.setProc or object.secondary) and "secondary" or nil
-    end
+    local Shatter
     -- The combat object identifier of a weapon's blades or slashes: its own actor, else its engine's.
     local function ActorIdentifier(w, engine)
         return SurvivorConfig.weapons[w.weaponId].actor or engines[engine].actor
@@ -99,44 +98,6 @@ do
         end},
         shatter = {engine = "pierce", enemyDeath = function(id, w, dead, record) Shatter(id, w, dead, record) end},
     }
-    local MoveMissile = ActorStep(function(missile, dt)
-        if missile.life <= 0 or missile.remaining <= 0 or not AttackTarget(missile.target) then
-            ALICE_Kill(missile)
-            return dt
-        end
-        -- Re-read terrain and fly height so climbing/flying targets remain tracked.
-        local tx, ty, tz = ImpactPoint(missile.target)
-        local dx, dy, dz = tx - missile.x, ty - missile.y, tz - missile.z
-        local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-        local step = math.min(missile.speed * math.min(dt, missile.life), missile.remaining)
-        missile.flightAge = (missile.flightAge or 0) + math.min(dt, missile.life)
-        missile.life = missile.life - dt
-        local hitRadius = missile.hitRadius
-        FaceMissile(missile, dx, dy, dz)
-        -- Move at constant 3D speed, stopping at the target's hit sphere.
-        -- Check zero distance before normalization, including vertical-only shots.
-        if distance > 0 then
-            local fraction = math.min(step, math.max(0, distance - hitRadius)) / distance
-            if not SurvivorStage.LineClear(missile.x, missile.y, missile.x + dx * fraction, missile.y + dy * fraction) then ALICE_Kill(missile); return dt end
-            missile.remaining = missile.remaining - distance * fraction
-            missile.x = missile.x + dx * fraction
-            missile.y = missile.y + dy * fraction
-            missile.z = missile.z + dz * fraction
-        end
-        BlzSetSpecialEffectPosition(missile.visual, missile.x, missile.y, missile.z)
-        -- The swept step reaches the sphere: no XY-only hits on overhead targets.
-        if distance <= step + hitRadius then
-            local target, damage, hook = missile.target, Sets.Modify("homing", missile, nil, missile.damage), modes[missile.mode]
-            local values, weapon = missile.modeValues, missile.weapon
-            local x, y, z = ImpactPoint(target)
-            ALICE_Kill(missile)
-            if hook and hook.impactDamage then damage = hook.impactDamage(values, target, damage) end
-            Hit(target, damage, weapon, nil, missile.statusScale)
-            if hook and hook.afterImpact and RunSession.IsRunning() then hook.afterImpact(values, target, x, y, z, damage, weapon) end
-            return dt
-        end
-        return dt
-    end)
     local function ZoneDamage(zone, enemy)
         local interval = zone.pulse
         if not RunSession.IsRunning() or zone.cleaned or zone.life <= 0 then return interval end
@@ -166,18 +127,11 @@ do
                 x = x - math.sin(yaw) * offset, y = y + math.cos(yaw) * offset, z = z, yaw = yaw,
                 owner = SurvivorUtil.Owner(), target = target, life = w.lifetime, damage = w.damage, tagExtra = extra,
                 speed = w.speed, hitRadius = w.hitRadius, remaining = w.range, mode = w.mode, modeValues = w.modeValues,
-                selfInteractions = MoveMissile, isAnonymous = true}
+                hook = modes[w.mode], selfInteractions = MoveMissile, isAnonymous = true}
             CreateObject(missile, w.model or SurvivorConfig.missileModel, w.scale)
             local tx, ty, tz = ImpactPoint(target)
             FaceMissile(missile, tx - missile.x, ty - missile.y, tz - missile.z)
         end
-    end
-    local function SpreadPoint(x, y, distance, shot)
-        if shot and shot.index then
-            local angle = HeroYaw() + (shot.index == 1 and -1 or 1) * math.pi / 2
-            return x + math.cos(angle) * distance, y + math.sin(angle) * distance
-        end
-        return x, y
     end
     local function CreateZone(id, w, shot)
         local x, y = GetUnitX(run.hero), GetUnitY(run.hero)
@@ -392,442 +346,6 @@ do
         if area.life > 0 then StartActor(OwnActor(area)) end
         HitSlash(area)
     end
-    local function ProcVisual(x, y, z, model, scale, weapon)
-        CreateObject({identifier = "hsSetEffect", weapon = weapon, x = x, y = y, z = z, life = 0.7,
-            isAnonymous = true, selfInteractions = ZoneLifetime}, model, scale)
-    end
-    -- Quadratic Bezier throw: P0 = launch, P2 = locked landing point, P1 = midpoint raised by height.
-    local MoveThrow = ActorStep(function(throw, dt)
-        if not Alive(run.hero) then ALICE_Kill(throw); return dt end
-        throw.age = throw.age + dt
-        local t = math.max(0, math.min(1, throw.age / throw.flight))
-        local u = 1 - t
-        throw.x = u * u * throw.x0 + 2 * u * t * throw.cx + t * t * throw.x1
-        throw.y = u * u * throw.y0 + 2 * u * t * throw.cy + t * t * throw.y1
-        throw.z = u * u * throw.z0 + 2 * u * t * throw.cz + t * t * throw.z1
-        BlzSetSpecialEffectPosition(throw.visual, throw.x, throw.y, throw.z)
-        if t >= 1 then
-            local land = throw.onLand
-            ALICE_Kill(throw)
-            if land and Alive(run.hero) then land() end
-        end
-        return dt
-    end)
-    -- Returns delay + flight time so callers can resolve damage on landing.
-    Throw = function(x0, y0, z0, x1, y1, z1, speed, delay, onLand, scale, model, weapon)
-        local config = SurvivorConfig.throw
-        local distance = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
-        local height = math.min(config.maxHeight, math.max(config.minHeight, distance * config.arc))
-        local flight = (config.minFlight + (config.maxFlight - config.minFlight) * math.min(1, distance / config.flightRange))
-            / math.max(0.1, speed or 1)
-        CreateObject({identifier = "hsThrow", weapon = weapon, tint = weapon and SurvivorConfig.weapons[weapon].throwTint,
-            x = x0, y = y0, z = z0, x0 = x0, y0 = y0, z0 = z0, x1 = x1, y1 = y1, z1 = z1,
-            cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2 + height, age = -(delay or 0), flight = flight,
-            onLand = onLand, isAnonymous = true, selfInteractions = MoveThrow}, model or config.model, scale or 1)
-        return (delay or 0) + flight
-    end
-    -- One mark per enemy stays attached while repeated hits keep refreshing it.
-    local MarkLifetime = ActorStep(function(mark, dt)
-        mark.life = mark.life - dt
-        if mark.life <= 0 or not Enemy(mark.unit) then ALICE_Kill(mark) end
-        return dt
-    end)
-    local function MarkUnit(u, model, duration)
-        local record = run.units[u]
-        local mark = record.dotMark
-        if mark and not mark.cleaned then mark.life = math.max(mark.life, duration); return end
-        mark = {identifier = "hsDotMark", target = u, unit = u, attachPoint = "overhead", x = GetUnitX(u), y = GetUnitY(u), z = 0,
-            life = duration, tint = false, isAnonymous = true, selfInteractions = MarkLifetime}
-        record.dotMark = mark
-        CreateObject(mark, model, 1)
-    end
-    AreaHit = function(object, amount)
-        local weapon, checked = object.weapon, 0
-        local started = SurvivorMetrics.Begin()
-        SurvivorMetrics.Count(weapon .. ".area.calls")
-        local candidates = AreaCandidates(object.x, object.y, object.radius, weapon)
-        for _, u in ipairs(candidates) do
-            if not RunSession.IsRunning() or not Alive(run.hero) then break end
-            if AttackTarget(u) and (not object.enemiesOnly or Enemy(u))
-                and not (object.groundOnly and IsUnitType(u, UNIT_TYPE_FLYING)) then
-                checked = checked + 1
-                local x, y, z = ImpactPoint(u)
-                local dx, dy = x - object.x, y - object.y
-                local dz = object.spherical and z - object.z or 0
-                if dx * dx + dy * dy + dz * dz <= object.radius ^ 2 then
-                    local damage = Sets.Modify("homing", object, u, Sets.Modify("zone", object, u, amount))
-                    Hit(u, damage, object.weapon, HitKind(object), object.statusScale, object.status)
-                    if object.markModel and Enemy(u) then MarkUnit(u, object.markModel, object.pulse + 0.15) end
-                    if object.slow > 0 then Status.Slow(u, object.slow, object.slowDuration, object.weapon) end
-                end
-            end
-        end
-        ReleaseCandidates(candidates)
-        SurvivorMetrics.Count(weapon .. ".area.distanceChecks", checked)
-        SurvivorMetrics.End(weapon .. ".area", started)
-    end
-    local ExtraZone = ActorStep(function(zone, dt)
-        zone.life = zone.life - dt
-        if zone.life <= 0 or not Alive(run.hero) then ALICE_Kill(zone); return dt end
-        zone.pulseClock = zone.pulseClock + dt
-        if zone.pulseClock >= zone.pulse then
-            zone.pulseClock = zone.pulseClock - zone.pulse
-            -- A snowfall field (weapons[id].snowfall) drops two flakes of its own model per pulse.
-            local profile = SurvivorConfig.weapons[zone.weapon]
-            if profile.snowfall then
-                zone.snowAngle = (zone.snowAngle or 0) + 0.7
-                for i = 1, 2 do
-                    local angle = zone.snowAngle + i * math.pi
-                    local x, y = zone.x + math.cos(angle) * zone.radius * 0.55, zone.y + math.sin(angle) * zone.radius * 0.55
-                    CreateObject({identifier = "hsSnow", x = x, y = y, z = Height(x, y), life = 0.7,
-                        isAnonymous = true, selfInteractions = ZoneLifetime}, profile.model, 0.8)
-                end
-            end
-            AreaHit(zone, zone.damage)
-        end
-        return dt
-    end)
-    local function NewZone(id, x, y, w, damage, status)
-        local model = w.model or SurvivorConfig.zoneModel
-        CreateObject({identifier = "hsExtraZone", weapon = id, status = status, statusScale = w.statusScale,
-            tint = w.tint, markModel = w.markModel, x = x, y = y, z = Height(x, y),
-            radius = w.radius, damage = damage, life = w.duration, pulse = w.pulse, pulseClock = w.pulse,
-            slow = w.slow, slowDuration = math.max(0.5, w.duration / 3) + (w.slowDurationBonus or 0), isStationary = true, isAnonymous = true,
-            selfInteractions = ExtraZone}, model, math.min(2.5, w.radius / 230))
-    end
-    Residue = function(weapon, x, y)
-        local residue = motion.residue
-        NewZone(weapon, x, y, {radius = residue.radius, duration = residue.duration, pulse = residue.pulse, slow = 0,
-            model = SurvivorConfig.residueModel}, 0, {poison = 1, curse = 0, reaction = 0})
-    end
-    local FallMeteor = ActorStep(function(meteor, dt)
-        meteor.life = meteor.life - dt
-        if not Alive(run.hero) then ALICE_Kill(meteor); return dt end
-        meteor.z = meteor.groundZ + motion.dropHeight * math.max(0, meteor.life / meteor.delay)
-        BlzSetSpecialEffectPosition(meteor.visual, meteor.x, meteor.y, meteor.z)
-        if meteor.life <= 0 then
-            local w, x, y = meteor.profile, meteor.x, meteor.y
-            local land = meteor.land
-            ALICE_Kill(meteor)
-            if land then land(); return dt end
-            -- One impact only. The visual expires without a lingering damage callback.
-            -- The impact and its damage belong to the weapon that cast the meteor.
-            CreateObject({identifier = "hsMeteorImpact", weapon = w.weaponId, x = x, y = y, z = meteor.groundZ,
-                life = 0.6, isAnonymous = true, selfInteractions = ZoneLifetime},
-                SurvivorConfig.meteorImpactModel, math.min(2.5, w.radius / 230))
-            AreaHit({x = x, y = y, z = meteor.groundZ, radius = w.radius, slow = 0, weapon = w.weaponId, statusScale = w.statusScale}, w.damage)
-        end
-        return dt
-    end)
-    FallPayload = function(id, x, y, z, delay, model, scale, land, setProc)
-        CreateObject({identifier = "hsFallingPayload", weapon = id, x = x, y = y, z = z + motion.dropHeight, groundZ = z,
-            tint = SurvivorConfig.weapons[id].throwTint,
-            life = delay, delay = delay, land = land, setProc = setProc, isAnonymous = true, selfInteractions = FallMeteor}, model, scale)
-    end
-    local MoveOrb = ActorStep(function(orb, dt)
-        if not Alive(run.hero) or orb.life <= 0 then ALICE_Kill(orb); return dt end
-        if not AttackTarget(orb.target) then
-            orb.target = ALICE_GetClosestObject(orb.x, orb.y, "hsEnemy", orb.range, Enemy)
-        end
-        if orb.target then
-            local tx, ty, tz = ImpactPoint(orb.target)
-            local dx, dy, dz = tx - orb.x, ty - orb.y, tz - orb.z
-            local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-            orb.remaining = distance
-            if distance > 0 then orb.dx, orb.dy, orb.dz = dx / distance, dy / distance, dz / distance end
-        end
-        orb.flightAge = (orb.flightAge or 0) + math.min(dt, orb.life)
-        local step = math.min(orb.speed * math.min(dt, orb.life), orb.remaining)
-        if not SurvivorStage.LineClear(orb.x, orb.y, orb.x + orb.dx * step, orb.y + orb.dy * step) then step = 0 end
-        orb.x, orb.y, orb.z = orb.x + orb.dx * step, orb.y + orb.dy * step, orb.z + orb.dz * step
-        orb.life, orb.remaining, orb.pulseClock = orb.life - dt, orb.remaining - step, orb.pulseClock + dt
-        BlzSetSpecialEffectPosition(orb.visual, orb.x, orb.y, orb.z)
-        orb.chainClock = (orb.chainClock or 0) + dt
-        if orb.pulseClock >= orb.pulse then
-            orb.pulseClock = orb.pulseClock - orb.pulse
-            local primary = ALICE_GetClosestObject(orb.x, orb.y, "hsEnemy", orb.radius, Enemy)
-            local px, py, pz
-            if primary then px, py, pz = ImpactPoint(primary) end
-            AreaHit(orb, orb.damage)
-            if primary and orb.chainClock >= orb.chainInterval and RunSession.IsRunning() and not orb.cleaned then
-                local target = ALICE_GetClosestObject(px, py, "hsEnemy", orb.chainRange,
-                    function(u) return u ~= primary and Enemy(u) and SurvivorStage.LineClear(px, py, GetUnitX(u), GetUnitY(u)) end)
-                if target then
-                    orb.chainClock = 0
-                    local tx, ty, tz = ImpactPoint(target)
-                    local bolt = {identifier = "hsOrbChain", weapon = orb.weapon, x = tx, y = ty, z = tz,
-                        life = 0.2, isAnonymous = true, selfInteractions = ZoneLifetime,
-                        lightning = AddLightningEx(SurvivorConfig.weapons[orb.weapon].lightning or "SPLK", true, px, py, pz, tx, ty, tz)}
-                    CreateObject(bolt, SurvivorConfig.chainHitModel, 0.5)
-                    local damage = Sets.Modify("homing", orb, nil, orb.damage) * orb.chainFraction
-                    Hit(target, damage, orb.weapon, nil, orb.statusScale)
-                    if Enemy(target) then Sets.RelayEnd(orb.weapon, target, damage, orb)
-                    else Sets.RelayEnd(orb.weapon, primary, Sets.Modify("homing", orb, nil, orb.damage), orb) end
-                else
-                    -- No relay target: the primary target ends the relay.
-                    Sets.RelayEnd(orb.weapon, primary, Sets.Modify("homing", orb, nil, orb.damage), orb)
-                end
-            end
-        end
-        return dt
-    end)
-    -- Each summon kind's reach, stand-off distance, targets and attack (SurvivorConfig.summonKinds).
-    local summonKinds = SurvivorConfig.summonKinds
-    for id, weapon in pairs(SurvivorConfig.weapons) do
-        assert(weapon.engine ~= "summon" or summonKinds[weapon.summonKind], "Summon weapon needs a known summonKind " .. id)
-    end
-    local function SummonTarget(summon, w)
-        local ground = summonKinds[w.summonKind].ground
-        return ALICE_GetClosestObject(GetUnitX(run.hero), GetUnitY(run.hero), "hsEnemy", w.range,
-            function(u) return (ground and GroundEnemy(u) or not ground and Enemy(u))
-                and SurvivorStage.LineClear(summon.x, summon.y, GetUnitX(u), GetUnitY(u)) end)
-    end
-    local function SummonAttack(summon, w, damage, scale)
-        local target = SummonTarget(summon, w)
-        if not target then return false end
-        local tx, ty, tz = ImpactPoint(target)
-        local kind = summonKinds[w.summonKind]
-        local reach = kind.rangeReach and w.range or kind.reach
-        if (tx - summon.x)^2 + (ty - summon.y)^2 > reach^2 then return false end
-        damage = Sets.Modify("summon", summon.weapon, scale, damage)
-        BlzSetSpecialEffectYaw(summon.visual, Atan2(ty - summon.y, tx - summon.x))
-        if BlzPlaySpecialEffect then BlzPlaySpecialEffect(summon.visual, ANIM_TYPE_ATTACK) end
-        summon.motion = "attack"
-        summon.animationTime = summonMotion.animation
-        if kind.attack == "arrow" then
-            local arrow = summonMotion.arrow
-            CreateObject({identifier = "hsSummonArrow", weapon = summon.weapon, x = summon.x, y = summon.y, z = summon.z + arrow.height,
-                target = target, life = arrow.life, remaining = w.range + arrow.extraRange, speed = arrow.speed, hitRadius = arrow.hitRadius * w.size,
-                damage = damage, statusScale = scale, isAnonymous = true, selfInteractions = MoveMissile}, SurvivorConfig.missileModel, arrow.scale * w.size)
-        elseif kind.attack == "bite" then
-            Hit(target, damage, summon.weapon, nil, scale)
-        else
-            CreateObject({identifier = "hsSummonImpact", weapon = summon.weapon, x = tx, y = ty, z = tz, life = 0.4,
-                isAnonymous = true, selfInteractions = ZoneLifetime}, kind.impactModel or SurvivorConfig.slashModel, w.radius / 150)
-            AreaHit({x = tx, y = ty, z = tz, radius = w.radius, slow = w.slow,
-                slowDuration = 1.2, groundOnly = kind.groundOnly == true, weapon = summon.weapon, statusScale = scale}, damage)
-        end
-        return true
-    end
-    local UpdateSummon = ActorStep(function(summon, dt)
-        if not Alive(run.hero) or summon.life <= 0 then ALICE_Kill(summon); return dt end
-        local w = run.stats.weapons[summon.weapon]
-        if not w or not w.enabled then ALICE_Kill(summon); return dt end
-        summon.life, summon.attackClock, summon.aiClock = summon.life - dt, summon.attackClock + dt, summon.aiClock - dt
-        summon.animationTime = math.max(0, (summon.animationTime or 0) - dt)
-        if summon.aiClock <= 0 then
-            summon.aiClock = summonMotion.retarget
-            summon.target = SummonTarget(summon, w)
-        end
-        local hx, hy = GetUnitX(run.hero), GetUnitY(run.hero)
-        local angle = HeroYaw() + math.pi + (summon.slot - 1) * summonMotion.slotTurn
-        local tx, ty = hx + math.cos(angle) * summonMotion.follow, hy + math.sin(angle) * summonMotion.follow
-        local kind = summonKinds[w.summonKind]
-        local reach = kind.followRange and w.range * kind.followRange or kind.follow
-        local moving = true
-        if Enemy(summon.target) then
-            tx, ty = GetUnitX(summon.target), GetUnitY(summon.target)
-            if (tx - summon.x)^2 + (ty - summon.y)^2 <= reach^2 then moving = false end
-        end
-        if (hx - summon.x)^2 + (hy - summon.y)^2 > (w.range + summonMotion.leash)^2 then
-            summon.x, summon.y, summon.target = hx + math.cos(angle) * summonMotion.spawn, hy + math.sin(angle) * summonMotion.spawn, nil
-        elseif moving then
-            local dx, dy = tx - summon.x, ty - summon.y
-            local distance = math.sqrt(dx * dx + dy * dy)
-            if distance > summonMotion.stop then
-                local step = math.min(w.speed * dt, distance)
-                local nx, ny = summon.x + dx / distance * step, summon.y + dy / distance * step
-                if nx > run.bounds.minX and nx < run.bounds.maxX and ny > run.bounds.minY and ny < run.bounds.maxY
-                    and SurvivorStage.LineClear(summon.x, summon.y, nx, ny) then
-                    summon.x, summon.y = nx, ny
-                    BlzSetSpecialEffectYaw(summon.visual, Atan2(dy, dx))
-                end
-            else moving = false end
-        end
-        summon.z = Height(summon.x, summon.y)
-        BlzSetSpecialEffectPosition(summon.visual, summon.x, summon.y, summon.z)
-        if summon.attackClock >= w.pulse and SummonAttack(summon, w, w.damage, 1) then
-            summon.attackClock = 0
-        elseif summon.animationTime <= 0 and summon.motion ~= (moving and "walk" or "stand") then
-            summon.motion = moving and "walk" or "stand"
-            if BlzPlaySpecialEffect then BlzPlaySpecialEffect(summon.visual, moving and ANIM_TYPE_WALK or ANIM_TYPE_STAND) end
-        end
-        return dt
-    end)
-    local function CastSummon(id, w, shot)
-        local count = math.min(w.cap, w.count)
-        if shot then
-            -- Multicast is one extra helper attack, never an unbounded extra army.
-            for actor in pairs(run.objects) do
-                if actor.summon and actor.weapon == id and not actor.cleaned and actor.life > 0
-                    and SummonAttack(actor, w, w.damage, w.statusScale or 0.5) then break end
-            end
-            return
-        end
-        for actor in pairs(run.objects) do
-            if actor.summon and actor.weapon == id and not actor.cleaned then actor.life = w.duration end
-        end
-        while (run.casts.summons[id] or 0) < count do
-            local slot = (run.casts.summons[id] or 0) + 1
-            local angle = HeroYaw() + math.pi + (slot - 1) * summonMotion.slotTurn
-            local x, y = GetUnitX(run.hero) + math.cos(angle) * summonMotion.spawn, GetUnitY(run.hero) + math.sin(angle) * summonMotion.spawn
-            x = math.max(run.bounds.minX + 32, math.min(run.bounds.maxX - 32, x))
-            y = math.max(run.bounds.minY + 32, math.min(run.bounds.maxY - 32, y))
-            CreateObject({identifier = "hsSummon", weapon = id, summon = true, slot = slot, opaque = true,
-                x = x, y = y, z = Height(x, y), life = w.duration, attackClock = w.pulse, aiClock = 0,
-                isAnonymous = true, selfInteractions = UpdateSummon}, w.model, summonKinds[w.summonKind].scale * w.size)
-            run.casts.summons[id] = slot
-        end
-    end
-    local MoveReturnBlade = ActorStep(function(blade, dt)
-        if not Alive(run.hero) or blade.life <= 0 then ALICE_Kill(blade); return dt end
-        local oldX, oldY, dx, dy = blade.x, blade.y, blade.dx, blade.dy
-        local step = blade.speed * math.min(dt, blade.life)
-        if blade.returning then
-            dx, dy = GetUnitX(run.hero) - blade.x, GetUnitY(run.hero) - blade.y
-            local distance = math.sqrt(dx * dx + dy * dy)
-            step = math.min(step, distance)
-            if distance > 0 then dx, dy = dx / distance, dy / distance else dx, dy = 0, 0 end
-        else step = math.min(step, blade.remaining) end
-        blade.x, blade.y = blade.x + dx * step, blade.y + dy * step
-        blade.z, blade.life = Height(blade.x, blade.y) + motion.bladeHeight, blade.life - dt
-        BlzSetSpecialEffectPosition(blade.visual, blade.x, blade.y, blade.z)
-        BlzSetSpecialEffectYaw(blade.visual, Atan2(dy, dx))
-        local leg = blade.leg
-        local candidates = Candidates(oldX, oldY, blade.x, blade.y, blade.radius, blade.weapon)
-        if Sets.OrderedPierce() then
-            local sx, sy = blade.x - oldX, blade.y - oldY
-            table.sort(candidates, function(a, b)
-                local ta = (GetUnitX(a) - oldX) * sx + (GetUnitY(a) - oldY) * sy
-                local tb = (GetUnitX(b) - oldX) * sx + (GetUnitY(b) - oldY) * sy
-                return ta < tb or ta == tb and GetHandleId(a) < GetHandleId(b)
-            end)
-        end
-        for _, u in ipairs(candidates) do
-            if blade.cleaned or not RunSession.IsRunning() then break end
-            if GroundTarget(u) and blade.hitTimes[u] ~= leg
-                and SegmentDistanceSquared(GetUnitX(u), GetUnitY(u), oldX, oldY, blade.x, blade.y) <= blade.radius ^ 2 then
-                blade.hitTimes[u] = leg
-                -- Putress scythes curse on the way out and punish cursed enemies on the way back.
-                local status, damage = run.stats.status and run.stats.status[blade.weapon], blade.damage
-                if status and blade.returning then
-                    if Status.CurseStacks(run.units[u]) > 0 then damage = damage * (1 + status.returnBonus) end
-                    status = {cursedBonus = status.cursedBonus, maxCurseBonus = status.maxCurseBonus, poison = 0, curse = 0, reaction = 0}
-                end
-                Hit(u, Sets.Modify("pierce", blade, u, damage), blade.weapon, nil, blade.statusScale, status)
-            end
-        end
-        ReleaseCandidates(candidates)
-        if blade.cleaned or not RunSession.IsRunning() then return dt end
-        if blade.returning then
-            local hx, hy = GetUnitX(run.hero) - blade.x, GetUnitY(run.hero) - blade.y
-            if hx * hx + hy * hy <= motion.catchRadius ^ 2 then
-                -- Longevity buys additional travel/hits instead of unused maximum lifetime.
-                local target = ALICE_GetClosestObject(blade.x, blade.y, "hsEnemy", blade.range, GroundTarget)
-                local angle = HeroYaw()
-                if target then angle = Atan2(GetUnitY(target) - blade.y, GetUnitX(target) - blade.x) end
-                blade.dx, blade.dy = math.cos(angle), math.sin(angle)
-                blade.remaining, blade.returning, blade.leg, blade.hitTimes = blade.range, false, leg + 1, {}
-            end
-        else
-            blade.remaining = blade.remaining - step
-            if blade.remaining <= 0 then blade.returning, blade.leg, blade.hitTimes = true, leg + 1, {} end
-        end
-        return dt
-    end)
-    -- Profile engines deliver from the hero's impact point: deliver(id, w, shot, x, y, z).
-    local function ProfileCast(deliver)
-        return Cast(function(id, w, shot) deliver(id, w, shot, ImpactPoint(run.hero)) end)
-    end
-    -- The closest target in range and its impact point; nil when none is in range.
-    local function ProfileTarget(w, x, y, filter)
-        local target = ALICE_GetClosestObject(x, y, "hsEnemy", w.range, filter)
-        if not target then return nil end
-        return target, ImpactPoint(target)
-    end
-    casts.summon = ProfileCast(CastSummon)
-    casts.nova = ProfileCast(function(id, w, _, x, y, z)
-        -- Reservoir sampling gives every living enemy in range the same chance.
-        local target, count = nil, 0
-        local candidates = AreaCandidates(x, y, w.range, "frostnovaSelection")
-        for _, u in ipairs(candidates) do
-            if AttackTarget(u) then
-                local dx, dy = GetUnitX(u) - x, GetUnitY(u) - y
-                if dx * dx + dy * dy <= w.range * w.range then
-                    count = count + 1
-                    if GetRandomInt(1, count) == 1 then target = u end
-                end
-            end
-        end
-        ReleaseCandidates(candidates)
-        if not target then return end
-        x, y, z = ImpactPoint(target)
-        CreateObject({identifier = "hsNova", weapon = id, x = x, y = y, z = Height(x, y) + GetUnitFlyHeight(target), life = 0.6,
-            isAnonymous = true, selfInteractions = ZoneLifetime}, w.model or SurvivorConfig.novaModel, w.radius / 150)
-        AreaHit({x = x, y = y, z = z, radius = w.radius, slow = w.slow, statusScale = w.statusScale,
-            slowDuration = w.duration + (w.slowDurationBonus or 0), weapon = id}, w.damage)
-    end)
-    -- A field lands on the target (spread for an extra attack); thrown fields arc there first.
-    casts.field = ProfileCast(function(id, w, shot, x, y, z)
-        local target, tx, ty, tz = ProfileTarget(w, x, y, AttackTarget)
-        if not target then return end
-        tx, ty = SpreadPoint(tx, ty, w.radius * 0.8, shot)
-        if w.thrown then
-            Throw(x, y, z, tx, ty, tz, w.speed, 0, function() NewZone(id, tx, ty, w, w.damage) end,
-                w.throwScale, w.throwModel, id)
-            return
-        end
-        NewZone(id, tx, ty, w, w.damage)
-    end)
-    -- A meteor (or a falling jar) drops on the target point and hits once on impact.
-    casts.meteor = ProfileCast(function(id, w, shot, x, y, z)
-        local target, tx, ty, tz = ProfileTarget(w, x, y, AttackTarget)
-        if not target then return end
-        tx, ty = SpreadPoint(tx, ty, w.radius * 0.8, shot)
-        if not (shot and shot.index) and Enemy(target) then
-            Sets.RecordFallingCast(id, tx, ty, tz, w.damage, w.radius, w.throwModel or SurvivorConfig.meteorModel,
-                w.falling and (w.throwScale or 1) * 0.6 or 0.7 * w.size)
-        end
-        if w.falling then
-            -- Only the weapon's own cast splits jars; an extra attack's jar lands whole.
-            local status = not shot and run.stats.status and run.stats.status[id]
-            local function Land(lx, ly, lz, scale, split)
-                CreateObject({identifier = "hsJarImpact", weapon = id, tint = false, x = lx, y = ly, z = lz, life = 0.5,
-                    isAnonymous = true, selfInteractions = ZoneLifetime}, SurvivorConfig.jarExplosionModel, w.radius / 150)
-                AreaHit({x = lx, y = ly, z = lz, radius = w.radius, slow = 0, weapon = id, statusScale = w.statusScale}, w.damage * scale)
-                for k = 1, split and status and status.splitJars or 0 do
-                    local angle = k * 2 * math.pi / status.splitJars
-                    local sx, sy = lx + math.cos(angle) * 150, ly + math.sin(angle) * 150
-                    FallPayload(id, sx, sy, Height(sx, sy), 0.45, w.throwModel, (w.throwScale or 1) * 0.6,
-                        function() Land(sx, sy, Height(sx, sy), 0.4, false) end)
-                end
-            end
-            FallPayload(id, tx, ty, tz, w.delay, w.throwModel, w.throwScale or 1, function() Land(tx, ty, tz, 1, true) end)
-            return
-        end
-        CreateObject({identifier = "hsMeteor", x = tx, y = ty, z = tz + motion.dropHeight, groundZ = tz,
-            profile = w, life = w.delay, delay = w.delay, isAnonymous = true, selfInteractions = FallMeteor}, SurvivorConfig.meteorModel, 1.8 * w.size)
-    end)
-    -- Orbs chase their target in 3D; returning blades fly flat to range and back.
-    local function LaunchProjectile(id, w, shot, x, y, z, filter, orb)
-        local target, tx, ty, tz = ProfileTarget(w, x, y, filter)
-        if not target then return end
-        local dx, dy, dz = tx - x, ty - y, orb and tz - z or 0
-        local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-        if distance < 1 then local yaw = HeroYaw(); dx, dy, dz, distance = math.cos(yaw), math.sin(yaw), 0, 1 end
-        -- Putress models keep their own colours; only Anya's glaive is tinted.
-        local object = {identifier = orb and "hsOrb" or w.model and "hsScythe" or "hsReturnBlade", weapon = id, opaque = w.opaque,
-            x = x, y = y, z = z, dx = dx / distance, dy = dy / distance, dz = dz / distance,
-            life = w.duration, remaining = w.range, range = w.range, leg = 1, speed = w.speed, radius = w.radius, damage = w.damage,
-            pulse = w.pulse, pulseClock = 0, spherical = true, slow = 0, hitTimes = {}, target = orb and target or nil,
-            chainClock = 0, chainInterval = w.chainInterval, chainRange = w.chainRange, chainFraction = w.chainFraction,
-            tagExtra = shot and shot.index ~= nil, isAnonymous = true, selfInteractions = orb and MoveOrb or MoveReturnBlade}
-        object.statusScale = w.statusScale
-        CreateObject(object, w.model or (orb and SurvivorConfig.orbModel or SurvivorConfig.bladeModel),
-            w.size * (w.modelScale or 1))
-    end
-    casts.orb = ProfileCast(function(id, w, shot, x, y, z) LaunchProjectile(id, w, shot, x, y, z, AttackTarget, true) end)
-    casts.boomerang = ProfileCast(function(id, w, shot, x, y, z) LaunchProjectile(id, w, shot, x, y, z, GroundTarget, false) end)
     local MoveFrost = ActorStep(function(shard, dt)
         if not Alive(run.hero) or shard.life <= 0 or shard.remaining <= 0 then ALICE_Kill(shard); return dt end
         local step = math.min(shard.speed * math.min(dt, shard.life), shard.remaining)
@@ -941,6 +459,12 @@ do
     casts.strike = Cast(CastMonsoon)
     casts.cone = Cast(CastFrontSlash)
     casts.pierce = Cast(FireFrostShard)
+    -- Profile engines (SurvivorCombatProfiles) and summons deliver from the hero's impact point.
+    local function ProfileCast(deliver)
+        return Cast(function(id, w, shot) deliver(id, w, shot, ImpactPoint(run.hero)) end)
+    end
+    for name, deliver in pairs(SurvivorCombatProfiles.delivers) do casts[name] = ProfileCast(deliver) end
+    casts.summon = ProfileCast(SurvivorCombatSummons.Cast)
     for name in pairs(engines) do assert(casts[name], "Weapon engine needs a cast " .. name) end
     local function EngineOf(id)
         local weapon = SurvivorConfig.weapons[id]
@@ -1013,9 +537,6 @@ do
     end
     -- Raw engine cast by weapon id (shot as above); never schedules extra attacks.
     SurvivorCombatWeapons.Cast = DispatchWeapon
-    -- Delivery helpers the status, set and hazard modules use through SurvivorCombat.
-    SurvivorCombatWeapons.AreaHit, SurvivorCombatWeapons.Residue = AreaHit, Residue
-    SurvivorCombatWeapons.FallPayload, SurvivorCombatWeapons.ProcVisual = FallPayload, ProcVisual
     -- An enemy died: every weapon whose evolution mode answers enemyDeath, in cast order.
     function SurvivorCombatWeapons.EnemyDeath(dead, record)
         for _, weapon in ipairs(SurvivorConfig.weaponOrder) do

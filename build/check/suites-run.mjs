@@ -630,7 +630,7 @@ results={}
 local noop=function()end
 SurvivorUI={HidePanel=noop,ResetScreenEffects=noop,BeginRun=noop,UpdateDamageBoard=noop,UpdateExpedition=noop,ShowStageIntro=noop,
     Notify=noop,Alert=noop,Say=noop,Cue=noop,
-    ShowResult=function(reason,_,_,_,_,_,details)results[#results+1]={reason=reason,details=details}end}
+    ShowResult=function(reason,record)results[#results+1]={reason=reason,details=record.details}end}
 SurvivorStory={Reset=noop,Cleanup=noop,JournalChapters=function()return {}end}
 SurvivorInventoryPause={Cleanup=noop,Init=function()if failObserver then error('injected observer failure')end end}
 SurvivorNativeLoadout={Cleanup=noop,Init=noop,Refresh=noop}
