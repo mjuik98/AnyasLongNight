@@ -211,7 +211,7 @@ do
             local remaining = SurvivorExpedition.SearchRemaining()
             if remaining <= 30 and not run.objective.deadlineWarned then
                 run.objective.deadlineWarned = true
-                Say(string.format(texts.searchDeadline, math.ceil(remaining)))
+                Say(string.format(texts.searchDeadline, SurvivorUtil.Ceil(remaining)))
             end
             if search.mode == "courier" and run.objective.courier then
                 run.objective.x, run.objective.y = GetUnitX(run.objective.courier), GetUnitY(run.objective.courier)
@@ -247,19 +247,19 @@ do
         local chapter, search, lines, status = chapters[run.stage], searches[run.stage], {}, texts.status
         if not riskOnly and run.objective and run.objective.state == "search" then
             lines[#lines + 1] = string.format(status.search, chapter.name, Locate(run.objective))
-            lines[#lines + 1] = string.format(status.searchEnds, math.ceil(SurvivorExpedition.SearchRemaining()))
+            lines[#lines + 1] = string.format(status.searchEnds, SurvivorUtil.Ceil(SurvivorExpedition.SearchRemaining()))
             lines[#lines + 1] = chapter.action .. (search.seconds and string.format(status.hold, math.min(run.objective.progress, search.seconds), search.seconds)
                 or search.mode ~= "courier" and string.format(status.points, run.objective.index - 1, #run.objective.points) or "")
         end
         if run.risk and run.risk.state == "offered" then
             local _, closes = RiskWindow()
             lines[#lines + 1] = string.format(status.risk, chapter.relic, Locate(run.risk))
-            lines[#lines + 1] = string.format(status.riskAccept, math.ceil(math.max(0, closes - (RunSession.GetElapsed() - run.started))),
+            lines[#lines + 1] = string.format(status.riskAccept, SurvivorUtil.Ceil(math.max(0, closes - (RunSession.GetElapsed() - run.started))),
                 SurvivorConfig.encounters[run.stage].riskReward.label)
             lines[#lines + 1] = string.format(status.riskPenalty, RiskPenalty(" · "))
             lines[#lines + 1] = status.riskKeeps
         elseif SurvivorExpedition.RiskActive() then
-            lines[#lines + 1] = string.format(status.riskActive, math.ceil(math.max(0, run.risk.untilTime - RunSession.GetElapsed())),
+            lines[#lines + 1] = string.format(status.riskActive, SurvivorUtil.Ceil(math.max(0, run.risk.untilTime - RunSession.GetElapsed())),
                 RiskPenalty(" / "))
         end
         return table.concat(lines, "\n")
