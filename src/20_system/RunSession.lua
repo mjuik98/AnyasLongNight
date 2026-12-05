@@ -148,10 +148,13 @@ do
         choosing, inventoryOpen, stageClear = false, false, false
         pendingReason, pendingMessage = nil, nil
         watchedElapsed, stalledFor = 0.0, 0.0
-        local dt = ALICE_Config.MIN_INTERVAL
+        local dt, ticks = ALICE_Config.MIN_INTERVAL, 0
         caller = ALICE_CallPeriodic(function()
             if generation == runGeneration and state == "RUNNING" and not ConsumePending() then
-                elapsed = elapsed + dt
+                -- Warcraft's single-precision addition rounds toward zero, so summing dt
+                -- (0.02) drifts below real time; one product per tick does not accumulate.
+                ticks = ticks + 1
+                elapsed = ticks * dt
                 local started = SurvivorMetrics.Begin()
                 local ok, message = pcall(stepCallback, dt, elapsed)
                 SurvivorMetrics.End("gameplay.step", started)

@@ -49,7 +49,14 @@ do
     function SurvivorUtil.ValidFrame(frame)
         return frame ~= nil and frame ~= 0 and GetHandleId(frame) ~= 0
     end
-    -- A unit handle that still refers to a unit (removed units report type 0).
+    -- Rounds up. Warcraft's math.ceil returns 1 for a float zero (0.0, -0.0), and "/"
+    -- always yields a float, so math.ceil(0 / 32) is 1 in the game but 0 in tests.
+    function SurvivorUtil.Ceil(value)
+        return -math.floor(-value)
+    end
+    -- A unit handle that still refers to a unit. RemoveUnit reports type 0 only from the
+    -- next frame; until then the removed unit keeps its type and stays alive, so code that
+    -- removes a unit forgets its own record in the same step instead of relying on this.
     function SurvivorUtil.UnitExists(unit)
         return unit ~= nil and GetUnitTypeId(unit) ~= 0
     end

@@ -139,8 +139,9 @@ do
         -- Follow the real movement area, with a bounded sight buffer beyond it. A small
         -- central disc leaves the editor biome exposed as soon as the hero walks away.
         local border = Dressing(index).border
-        local minX, minY = math.ceil((run.paintBounds.minX - 64) / 128) * 128 + 64,
-            math.ceil((run.paintBounds.minY - 64) / 128) * 128 + 64
+        local Ceil = SurvivorUtil.Ceil
+        local minX, minY = Ceil((run.paintBounds.minX - 64) / 128) * 128 + 64,
+            Ceil((run.paintBounds.minY - 64) / 128) * 128 + 64
         for x = minX, run.paintBounds.maxX, 128 do
             for y = minY, run.paintBounds.maxY, 128 do
                 local dx, dy = x - cx, y - cy

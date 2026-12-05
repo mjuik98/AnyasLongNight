@@ -136,7 +136,7 @@ do
         local seen = {}
         for _, box in ipairs(boxes) do
             local x1, y1 = math.floor((cx + box[1] * scale) / 32) * 32, math.floor((cy + box[2] * scale) / 32) * 32
-            local x2, y2 = math.ceil((cx + box[3] * scale) / 32) * 32, math.ceil((cy + box[4] * scale) / 32) * 32
+            local x2, y2 = SurvivorUtil.Ceil((cx + box[3] * scale) / 32) * 32, SurvivorUtil.Ceil((cy + box[4] * scale) / 32) * 32
             layout.walls[#layout.walls + 1] = {x1 = x1, y1 = y1, x2 = x2, y2 = y2}
             for x = x1 + 16, x2 - 16, 32 do
                 for y = y1 + 16, y2 - 16, 32 do

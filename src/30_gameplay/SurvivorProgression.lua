@@ -28,10 +28,15 @@ do
         local points = GetHeroSkillPoints(hero)
         if points > 0 then UnitModifySkillPoints(hero, -points) end
     end
+    -- Whole XP from a scaled reward. Warcraft's single-precision multiply rounds toward
+    -- zero (50 * 1.3 lands just under 65), so a tolerance keeps whole products whole.
+    local function WholeXP(value)
+        return math.floor(value + 0.001)
+    end
     function SurvivorProgression.AwardXP(amount)
         if not RunSession.IsRunning() or not SurvivorUtil.UnitLive(record.hero) then return end
         assert(type(amount) == "number" and amount >= 0, "Invalid XP reward")
-        amount = math.floor(amount)
+        amount = WholeXP(amount)
         if amount == 0 then return end
         -- Keep automatic kill XP suspended outside this synchronous native call.
         local recipient = record.hero
@@ -66,7 +71,7 @@ do
             return string.format(config.recovery.notice, math.floor(after - before))
         end,
         experienceProp = function(config)
-            local amount = math.floor(config.experience * SurvivorConfig.stageXP[record.stage])
+            local amount = WholeXP(config.experience * SurvivorConfig.stageXP[record.stage])
             SurvivorProgression.AwardXP(amount)
             return string.format(config.experienceProp.notice, amount)
         end,
